@@ -872,6 +872,110 @@ select:focus-visible {
   margin-block-end: 0.65rem;
 }
 
+/* Tonight's Best Targets Horizontal Strip */
+.best-section {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-end: 1rem;
+}
+
+.best-section[hidden] {
+  display: none;
+}
+
+.best-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.best-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.best-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.best-strip {
+  display: flex;
+  gap: 0.6rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding-block-end: 0.2rem;
+}
+
+.best-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.best-card {
+  flex: none;
+  inline-size: 10.75rem;
+  scroll-snap-align: start;
+  display: grid;
+  gap: 0.28rem;
+  text-align: start;
+  padding: 0.7rem 0.78rem;
+  border-radius: var(--radius-m);
+  border: 1px solid color-mix(in oklch, var(--accent) 32%, var(--border));
+  background: linear-gradient(
+    155deg,
+    color-mix(in oklch, var(--accent) 12%, var(--bg-elev)) 0%,
+    var(--bg-elev) 100%
+  );
+  color: var(--text);
+}
+
+.best-card:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .best-card:hover {
+    border-color: var(--accent);
+  }
+}
+
+.best-card-kind {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.best-card-name {
+  font-size: 0.94rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+
+.best-card-meta {
+  font-size: 0.76rem;
+  color: var(--good);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.best-card-hook {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+
 .result-list {
   display: grid;
   gap: 0.6rem;

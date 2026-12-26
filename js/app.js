@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=2';
-import { BRIGHT_STARS } from './bright-stars.js?v=2';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=2';
-import { buildPassport } from './passport.js?v=2';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=3';
+import { BRIGHT_STARS } from './bright-stars.js?v=3';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=3';
+import { buildPassport } from './passport.js?v=3';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=2';
+} from './astro.js?v=3';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -140,6 +140,9 @@ const els = {
   filterChips: Array.from(document.querySelectorAll('.filter-chip')),
   lookupCount: document.getElementById('lookup-count'),
   lookupList: document.getElementById('lookup-list'),
+  bestSection: document.getElementById('best-section'),
+  bestSub: document.getElementById('best-sub'),
+  bestStrip: document.getElementById('best-strip'),
   btnGps: document.getElementById('btn-gps'),
   locationReadout: document.getElementById('location-readout'),
   presetLocations: document.getElementById('preset-locations'),
@@ -1243,8 +1246,143 @@ function switchTab(tab) {
   }
 }
 
+function computeBestTargets() {
+  const candidates = [];
+
+  // 1. Visible bright planets (up to 2 highest/brightest)
+  const visPlanets = latestPlanets
+    .filter((p) => p.alt >= 6)
+    .sort((a, b) => a.mag - b.mag || b.alt - a.alt)
+    .slice(0, 2);
+  for (const p of visPlanets) {
+    const hook = p.id === 'venus'
+      ? 'Dazzling planet beacon'
+      : p.id === 'jupiter'
+        ? 'Bright king of planets'
+        : p.id === 'mars'
+          ? 'Steady red glow'
+          : p.id === 'saturn'
+            ? 'Ringed gas giant'
+            : 'Elusive inner planet';
+    candidates.push({
+      type: 'planet',
+      id: p.id,
+      kind: 'Planet',
+      name: p.name,
+      alt: p.alt,
+      az: p.az,
+      hook,
+    });
+  }
+
+  // 2. Moon (if comfortably above horizon)
+  if (latestMoonPos && latestMoonPos.alt >= 6) {
+    candidates.push({
+      type: 'moon',
+      id: 'moon',
+      kind: 'Moon',
+      name: `${latestMoonPos.emoji} Moon`,
+      alt: latestMoonPos.alt,
+      az: latestMoonPos.az,
+      hook: `${latestMoonPos.illumination}% lit · ${latestMoonPos.phaseName}`,
+    });
+  }
+
+  // 3. Top visible constellations (prefer iconic ones highest in the sky)
+  const iconicIds = new Set(['orion', 'ursa_major', 'cassiopeia', 'cygnus', 'scorpius', 'crux', 'leo', 'taurus', 'pegasus', 'lyra']);
+  const visConsts = CONSTELLATIONS
+    .map((c) => ({ c, pos: latestConstPos[c.id] }))
+    .filter(({ pos }) => pos && pos.isVisible && pos.alt >= 15)
+    .sort((a, b) => {
+      const aIconic = iconicIds.has(a.c.id) ? 1 : 0;
+      const bIconic = iconicIds.has(b.c.id) ? 1 : 0;
+      if (aIconic !== bIconic) return bIconic - aIconic;
+      return b.pos.alt - a.pos.alt;
+    })
+    .slice(0, 2);
+  for (const { c, pos } of visConsts) {
+    candidates.push({
+      type: 'constellation',
+      id: c.id,
+      kind: 'Constellation',
+      name: c.name,
+      alt: pos.alt,
+      az: pos.az,
+      hook: c.subtitle,
+    });
+  }
+
+  // 4. Best visible Messier deep-sky object (brightest high target)
+  const visMessier = MESSIER_OBJECTS
+    .map((m) => ({ m, pos: latestMessierPos[m.id] }))
+    .filter(({ pos }) => pos && pos.alt >= 12)
+    .sort((a, b) => a.m.mag - b.m.mag || b.pos.alt - a.pos.alt)
+    .slice(0, 2);
+  for (const { m, pos } of visMessier) {
+    candidates.push({
+      type: 'messier',
+      id: m.id,
+      kind: 'Deep Sky',
+      name: `${m.short} ${m.name.replace(m.short, '').trim()}`,
+      alt: pos.alt,
+      az: pos.az,
+      hook: `${m.typeLabel} · mag ${m.mag.toFixed(1)}`,
+    });
+  }
+
+  return candidates.slice(0, 6);
+}
+
+function renderBestTargets() {
+  const showStrip = state.searchQuery.trim().length === 0 && state.filter === 'all';
+  if (!showStrip) {
+    els.bestSection.hidden = true;
+    return;
+  }
+
+  const picks = computeBestTargets();
+  if (picks.length === 0) {
+    els.bestSection.hidden = true;
+    return;
+  }
+
+  els.bestSection.hidden = false;
+  els.bestSub.textContent = `${picks.length} highlights · ${formatTimeShort(effectiveDate())}`;
+  els.bestStrip.replaceChildren();
+
+  for (const item of picks) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'best-card';
+
+    const kind = document.createElement('span');
+    kind.className = 'best-card-kind';
+    kind.textContent = item.kind;
+
+    const name = document.createElement('span');
+    name.className = 'best-card-name';
+    name.textContent = item.name;
+
+    const meta = document.createElement('span');
+    meta.className = 'best-card-meta';
+    meta.textContent = `${compassDirection(item.az)} · ${Math.round(item.alt)}° up`;
+
+    const hook = document.createElement('span');
+    hook.className = 'best-card-hook';
+    hook.textContent = item.hook;
+
+    card.append(kind, name, meta, hook);
+    card.addEventListener('click', () => {
+      switchTab('sky');
+      selectObject(item.type, item.id, { center: true });
+    });
+    els.bestStrip.appendChild(card);
+  }
+}
+
 // Lookup view rendering
 function renderLookup() {
+  renderBestTargets();
   const q = state.searchQuery.trim().toLowerCase();
   const filter = state.filter;
   const items = [];

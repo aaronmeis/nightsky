@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./css/styles.css?v=2" />
+  <link rel="stylesheet" href="./css/styles.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
@@ -177,6 +177,15 @@
         </div>
 
         <div class="panel-body">
+          <!-- Tonight's Best Targets Strip -->
+          <div class="best-section" id="best-section" aria-label="Best targets visible right now">
+            <div class="best-head">
+              <span class="best-title">Top Targets Right Now</span>
+              <span class="best-sub" id="best-sub">Auto-ranked for your sky</span>
+            </div>
+            <div class="best-strip" id="best-strip"></div>
+          </div>
+
           <div class="result-count" id="lookup-count"></div>
           <div class="result-list" id="lookup-list"></div>
         </div>
@@ -306,6 +315,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=2"></script>
+  <script type="module" src="./js/app.js?v=3"></script>
 </body>
 </html>
