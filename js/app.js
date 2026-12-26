@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=9';
-import { BRIGHT_STARS } from './bright-stars.js?v=9';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=9';
-import { buildPassport } from './passport.js?v=9';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=10';
+import { BRIGHT_STARS } from './bright-stars.js?v=10';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=10';
+import { buildPassport } from './passport.js?v=10';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=9';
+} from './astro.js?v=10';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -43,6 +43,7 @@ const defaultState = {
   logFilter: 'all',
   searchQuery: '',
   selected: null, // { type: 'constellation' | 'star' | 'planet' | 'moon' | 'messier', id: string }
+  compareFocus: null, // { a: { type, id }, b: { type, id } } | null
   compassActive: false,
 };
 
@@ -183,6 +184,7 @@ const els = {
   btnCompareDone: document.getElementById('btn-compare-done'),
   btnCompareViewA: document.getElementById('btn-compare-view-a'),
   btnCompareViewB: document.getElementById('btn-compare-view-b'),
+  btnCompareSky: document.getElementById('btn-compare-sky'),
   compareTypeChips: Array.from(document.querySelectorAll('.cmp-type-chip')),
   compareSelectA: document.getElementById('compare-select-a'),
   compareSelectB: document.getElementById('compare-select-b'),
@@ -884,37 +886,69 @@ function drawSky(timestamp = 0) {
     ctx.stroke();
   }
 
-  // Real J2000 bright star field (tiered by zoom so zoomed views reveal deeper real stars)
-  const twinklePhase = REDUCED_MOTION ? 0 : timestamp * 0.0014;
-  const magLimit = state.zoom >= 1.7 ? 5.0 : state.zoom >= 1.25 ? 4.65 : 4.25;
-  for (let i = 0; i < BRIGHT_STARS.length; i++) {
-    const [ra, dec, mag] = BRIGHT_STARS[i];
-    if (mag > magLimit) break; // BRIGHT_STARS is sorted brightest-first
-    const h = equatorialToHorizontal(ra, dec, state.lat, lst);
-    if (h.alt < -1) continue;
-    const p = projectAltAz(h.alt, h.az, hNorm, cx, cy, radius, state.panX, state.panY);
-    const magFade = Math.max(0.22, Math.min(0.92, (5.4 - mag) / 4.2));
-    const twinkle = 0.85 + 0.15 * Math.sin(twinklePhase + i * 1.7);
-    const alpha = Math.min(1, (h.alt + 1) / 8) * magFade * twinkle;
-    const r = Math.max(0.65, Math.min(2.2, (5.5 - mag) * 0.42));
-    ctx.fillStyle = red ? `rgba(215, 72, 60, ${alpha})` : `rgba(218, 232, 255, ${alpha})`;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fill();
+  // Determine if we are in "Solo Compare" sky mode (show ONLY the 2 compared items)
+  const cmp = state.compareFocus;
+  const cmpConstIds = new Set();
+  const cmpStarIds = new Set();
+  const cmpMessierIds = new Set();
+  const cmpPlanetIds = new Set();
+  if (cmp) {
+    for (const entry of [cmp.a, cmp.b]) {
+      if (entry.type === 'constellation') {
+        cmpConstIds.add(entry.id);
+        const c = CONSTELLATIONS.find((x) => x.id === entry.id);
+        if (c) {
+          for (const [sa, sb] of c.lines) {
+            cmpStarIds.add(sa);
+            cmpStarIds.add(sb);
+          }
+        }
+      } else if (entry.type === 'star') {
+        cmpStarIds.add(entry.id);
+      } else if (entry.type === 'messier') {
+        cmpMessierIds.add(entry.id);
+      } else if (entry.type === 'planet' || entry.type === 'moon') {
+        cmpPlanetIds.add(entry.id);
+      }
+    }
+  }
+
+  // Real J2000 bright star field (hidden during Solo Compare mode for maximum clarity)
+  if (!cmp) {
+    const twinklePhase = REDUCED_MOTION ? 0 : timestamp * 0.0014;
+    const magLimit = state.zoom >= 1.7 ? 5.0 : state.zoom >= 1.25 ? 4.65 : 4.25;
+    for (let i = 0; i < BRIGHT_STARS.length; i++) {
+      const [ra, dec, mag] = BRIGHT_STARS[i];
+      if (mag > magLimit) break; // BRIGHT_STARS is sorted brightest-first
+      const h = equatorialToHorizontal(ra, dec, state.lat, lst);
+      if (h.alt < -1) continue;
+      const p = projectAltAz(h.alt, h.az, hNorm, cx, cy, radius, state.panX, state.panY);
+      const magFade = Math.max(0.22, Math.min(0.92, (5.4 - mag) / 4.2));
+      const twinkle = 0.85 + 0.15 * Math.sin(twinklePhase + i * 1.7);
+      const alpha = Math.min(1, (h.alt + 1) / 8) * magFade * twinkle;
+      const r = Math.max(0.65, Math.min(2.2, (5.5 - mag) * 0.42));
+      ctx.fillStyle = red ? `rgba(215, 72, 60, ${alpha})` : `rgba(218, 232, 255, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Constellation stick lines
   latestScreenConsts = [];
-  if (state.showLines) {
+  if (state.showLines || cmp) {
     for (const c of CONSTELLATIONS) {
-      const isSelected = state.selected?.type === 'constellation' && state.selected.id === c.id;
+      if (cmp && !cmpConstIds.has(c.id)) continue;
+      const isCmpA = cmp && cmp.a.type === 'constellation' && cmp.a.id === c.id;
+      const isCmpB = cmp && cmp.b.type === 'constellation' && cmp.b.id === c.id;
+      const isSelected = isCmpA || isCmpB || (state.selected?.type === 'constellation' && state.selected.id === c.id);
       ctx.beginPath();
       let hasVisibleSegment = false;
       for (const [idA, idB] of c.lines) {
         const a = latestStarPos[idA];
         const b = latestStarPos[idB];
         if (!a || !b) continue;
-        if (a.alt < -6 && b.alt < -6) continue;
+        if (!cmp && a.alt < -6 && b.alt < -6) continue;
         const pa = projectAltAz(a.alt, a.az, hNorm, cx, cy, radius, state.panX, state.panY);
         const pb = projectAltAz(b.alt, b.az, hNorm, cx, cy, radius, state.panX, state.panY);
         ctx.moveTo(pa.x, pa.y);
@@ -922,7 +956,10 @@ function drawSky(timestamp = 0) {
         hasVisibleSegment = true;
       }
       if (!hasVisibleSegment) continue;
-      if (isSelected) {
+      if (isCmpB) {
+        ctx.strokeStyle = red ? 'rgba(255, 160, 120, 0.95)' : 'rgba(95, 230, 175, 0.95)';
+        ctx.lineWidth = 2.6;
+      } else if (isSelected) {
         ctx.strokeStyle = red ? 'rgba(255, 105, 85, 0.95)' : 'rgba(120, 195, 255, 0.95)';
         ctx.lineWidth = 2.4;
       } else {
@@ -936,12 +973,13 @@ function drawSky(timestamp = 0) {
   // Catalog bright stars
   latestScreenStars = [];
   for (const star of STARS) {
+    if (cmp && !cmpStarIds.has(star.id)) continue;
     const pos = latestStarPos[star.id];
-    if (!pos || pos.alt < -2) continue;
+    if (!pos || (!cmp && pos.alt < -2)) continue;
     const p = projectAltAz(pos.alt, pos.az, hNorm, cx, cy, radius, state.panX, state.panY);
-    const fade = Math.min(1, (pos.alt + 2) / 7);
-    const isStarSelected = state.selected?.type === 'star' && state.selected.id === star.id;
-    const size = Math.max(1.3, (4.4 - Math.max(-1.5, star.mag)) * 0.95);
+    const fade = cmp ? 1 : Math.min(1, (pos.alt + 2) / 7);
+    const isStarSelected = (cmp && cmpStarIds.has(star.id)) || (state.selected?.type === 'star' && state.selected.id === star.id);
+    const size = Math.max(1.8, (4.4 - Math.max(-1.5, star.mag)) * (cmp ? 1.15 : 0.95));
 
     // Glow halo for brighter stars or selected star
     if (star.mag < 2.1 || isStarSelected) {
@@ -968,7 +1006,7 @@ function drawSky(timestamp = 0) {
     ctx.globalAlpha = 1;
 
     // Bright star labels
-    if (state.showStars && (star.mag <= 1.35 || isStarSelected || (state.zoom >= 1.4 && star.mag <= 2.25))) {
+    if ((state.showStars && (star.mag <= 1.35 || isStarSelected || (state.zoom >= 1.4 && star.mag <= 2.25))) || (cmp && ((cmp.a.type === 'star' && cmp.a.id === star.id) || (cmp.b.type === 'star' && cmp.b.id === star.id)))) {
       ctx.font = isStarSelected
         ? '600 12px -apple-system, BlinkMacSystemFont, sans-serif'
         : '500 10.5px -apple-system, BlinkMacSystemFont, sans-serif';
@@ -984,15 +1022,20 @@ function drawSky(timestamp = 0) {
   // Constellation names & pulsing target reticle
   const pulse = REDUCED_MOTION ? 1 : 0.85 + 0.15 * Math.sin(timestamp * 0.005);
   for (const c of CONSTELLATIONS) {
+    if (cmp && !cmpConstIds.has(c.id)) continue;
     const pos = latestConstPos[c.id];
-    if (!pos || pos.alt < -4) continue;
+    if (!pos || (!cmp && pos.alt < -4)) continue;
     const p = projectAltAz(pos.alt, pos.az, hNorm, cx, cy, radius, state.panX, state.panY);
-    const isSelected = state.selected?.type === 'constellation' && state.selected.id === c.id;
+    const isCmpA = cmp && cmp.a.type === 'constellation' && cmp.a.id === c.id;
+    const isCmpB = cmp && cmp.b.type === 'constellation' && cmp.b.id === c.id;
+    const isSelected = isCmpA || isCmpB || (state.selected?.type === 'constellation' && state.selected.id === c.id);
 
     latestScreenConsts.push({ id: c.id, x: p.x, y: p.y, alt: pos.alt });
 
     if (isSelected) {
-      ctx.strokeStyle = red ? 'rgba(255, 110, 90, 0.9)' : 'rgba(110, 195, 255, 0.9)';
+      ctx.strokeStyle = isCmpB
+        ? (red ? 'rgba(255, 160, 120, 0.92)' : 'rgba(95, 230, 175, 0.92)')
+        : (red ? 'rgba(255, 110, 90, 0.9)' : 'rgba(110, 195, 255, 0.9)');
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.arc(p.x, p.y, 18 * pulse, 0, Math.PI * 2);
@@ -1000,16 +1043,18 @@ function drawSky(timestamp = 0) {
     }
 
     if (state.showLabels || isSelected) {
-      const fade = Math.min(1, (pos.alt + 4) / 10);
+      const fade = cmp ? 1 : Math.min(1, (pos.alt + 4) / 10);
       ctx.font = isSelected
         ? '700 12.5px -apple-system, BlinkMacSystemFont, sans-serif'
         : '600 10.5px -apple-system, BlinkMacSystemFont, sans-serif';
       ctx.letterSpacing = '0.06em';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = isSelected
-        ? (red ? '#ff8b78' : '#a8dcff')
-        : (red ? `rgba(225, 88, 72, ${0.72 * fade})` : `rgba(155, 192, 255, ${0.68 * fade})`);
+      ctx.fillStyle = isCmpB
+        ? (red ? '#ffab88' : '#7ef0be')
+        : isSelected
+          ? (red ? '#ff8b78' : '#a8dcff')
+          : (red ? `rgba(225, 88, 72, ${0.72 * fade})` : `rgba(155, 192, 255, ${0.68 * fade})`);
       ctx.fillText(c.name.toUpperCase(), p.x, p.y - (isSelected ? 26 : 0));
       ctx.letterSpacing = '0px';
     }
@@ -1017,13 +1062,14 @@ function drawSky(timestamp = 0) {
 
   // Messier deep-sky objects
   latestScreenMessier = [];
-  if (state.showMessier) {
+  if (state.showMessier || cmp) {
     for (const m of MESSIER_OBJECTS) {
+      if (cmp && !cmpMessierIds.has(m.id)) continue;
       const pos = latestMessierPos[m.id];
-      if (!pos || pos.alt < -2) continue;
+      if (!pos || (!cmp && pos.alt < -2)) continue;
       const p = projectAltAz(pos.alt, pos.az, hNorm, cx, cy, radius, state.panX, state.panY);
-      const isSelected = state.selected?.type === 'messier' && state.selected.id === m.id;
-      const fade = Math.min(1, (pos.alt + 2) / 8);
+      const isSelected = (cmp && cmpMessierIds.has(m.id)) || (state.selected?.type === 'messier' && state.selected.id === m.id);
+      const fade = cmp ? 1 : Math.min(1, (pos.alt + 2) / 8);
 
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -1045,7 +1091,7 @@ function drawSky(timestamp = 0) {
           : `rgba(140, 232, 208, ${(isSelected ? 0.95 : 0.74) * fade})`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(m.short, p.x + 6, p.y);
+        ctx.fillText(cmp ? m.name : m.short, p.x + 6, p.y);
       }
 
       latestScreenMessier.push({ id: m.id, x: p.x, y: p.y, alt: pos.alt });
@@ -1054,15 +1100,16 @@ function drawSky(timestamp = 0) {
 
   // Planets & Moon
   latestScreenPlanets = [];
-  if (state.showPlanets) {
+  if (state.showPlanets || cmp) {
     const solarBodies = latestMoonPos ? [latestMoonPos, ...latestPlanets] : [...latestPlanets];
     for (const body of solarBodies) {
-      if (body.alt < -2) continue;
+      if (cmp && !cmpPlanetIds.has(body.id)) continue;
+      if (!cmp && body.alt < -2) continue;
       const isMoon = body.id === 'moon';
       const type = isMoon ? 'moon' : 'planet';
       const p = projectAltAz(body.alt, body.az, hNorm, cx, cy, radius, state.panX, state.panY);
-      const isSelected = state.selected?.type === type && state.selected.id === body.id;
-      const fade = Math.min(1, (body.alt + 2) / 8);
+      const isSelected = (cmp && cmpPlanetIds.has(body.id)) || (state.selected?.type === type && state.selected.id === body.id);
+      const fade = cmp ? 1 : Math.min(1, (body.alt + 2) / 8);
 
       const discR = isMoon ? 7.5 : body.id === 'venus' || body.id === 'jupiter' ? 5.2 : 4.2;
       const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, discR * 3.1);
@@ -1108,6 +1155,44 @@ function drawSky(timestamp = 0) {
       ctx.fillText(isMoon ? `${body.emoji} Moon` : body.name, p.x + discR + 5, p.y);
 
       latestScreenPlanets.push({ type, id: body.id, x: p.x, y: p.y, alt: body.alt });
+    }
+  }
+
+  // Dashed angular-separation line between A and B during Solo Compare mode
+  if (cmp) {
+    const posA = getObjectPosition(cmp.a.type, cmp.a.id);
+    const posB = getObjectPosition(cmp.b.type, cmp.b.id);
+    if (posA && posB) {
+      const pa = projectAltAz(posA.alt, posA.az, hNorm, cx, cy, radius, state.panX, state.panY);
+      const pb = projectAltAz(posB.alt, posB.az, hNorm, cx, cy, radius, state.panX, state.panY);
+      ctx.save();
+      ctx.strokeStyle = red ? 'rgba(255, 145, 110, 0.65)' : 'rgba(190, 225, 255, 0.58)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const sep = angularSeparationDeg(posA.alt, posA.az, posB.alt, posB.az);
+      const mx = (pa.x + pb.x) / 2;
+      const my = (pa.y + pb.y) / 2;
+      ctx.font = '700 11px -apple-system, BlinkMacSystemFont, sans-serif';
+      const label = `${Math.round(sep)}° apart`;
+      const tw = ctx.measureText(label).width + 14;
+      ctx.fillStyle = red ? 'rgba(30, 8, 8, 0.9)' : 'rgba(10, 18, 38, 0.9)';
+      ctx.strokeStyle = red ? 'rgba(255, 120, 100, 0.6)' : 'rgba(120, 195, 255, 0.6)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(mx - tw / 2, my - 11, tw, 22, 11);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = red ? '#ff9f88' : '#d8eeff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, mx, my);
+      ctx.restore();
     }
   }
 
@@ -1191,7 +1276,33 @@ function isSelected(type, id) {
   return state.selected?.type === type && state.selected?.id === id;
 }
 
+function angularSeparationDeg(alt1, az1, alt2, az2) {
+  const r = Math.PI / 180;
+  const a1 = alt1 * r;
+  const a2 = alt2 * r;
+  const dz = (az1 - az2) * r;
+  const cosSep = Math.sin(a1) * Math.sin(a2) + Math.cos(a1) * Math.cos(a2) * Math.cos(dz);
+  return Math.acos(Math.max(-1, Math.min(1, cosSep))) * (180 / Math.PI);
+}
+
 function syncTargetBanner() {
+  if (state.compareFocus) {
+    const { a, b } = state.compareFocus;
+    const nameA = getObjectName(a.type, a.id) || a.id;
+    const nameB = getObjectName(b.type, b.id) || b.id;
+    const posA = getObjectPosition(a.type, a.id);
+    const posB = getObjectPosition(b.type, b.id);
+    const sepText =
+      posA && posB
+        ? ` · ${Math.round(angularSeparationDeg(posA.alt, posA.az, posB.alt, posB.az))}° apart`
+        : '';
+    els.targetBannerText.textContent = `Comparing ${nameA} vs ${nameB}${sepText}`;
+    els.btnClearTarget.textContent = 'Exit';
+    els.targetBanner.hidden = false;
+    return;
+  }
+
+  els.btnClearTarget.textContent = 'Clear';
   if (!state.selected) {
     els.targetBanner.hidden = true;
     return;
@@ -1226,6 +1337,11 @@ function selectObject(type, id, { center = false } = {}) {
 }
 
 function clearSelection() {
+  if (state.compareFocus) {
+    state.compareFocus = null;
+    syncTargetBanner();
+    return;
+  }
   state.selected = null;
   persist();
   lastMediaKey = null;
@@ -2109,6 +2225,10 @@ els.btnResetView.addEventListener('click', () => {
 });
 
 els.btnTargetReopen.addEventListener('click', () => {
+  if (state.compareFocus) {
+    openCompare(state.compareFocus.a.type, state.compareFocus.a.id);
+    return;
+  }
   if (!state.selected) return;
   selectObject(state.selected.type, state.selected.id, { center: false });
 });
@@ -2527,9 +2647,29 @@ els.btnCompareViewA.addEventListener('click', () => {
 els.btnCompareViewB.addEventListener('click', () => {
   const item = getCompareItems(compareType).find((i) => i.id === compareB);
   if (!item) return;
+  state.compareFocus = null;
   closeCompare();
   switchTab('sky');
   selectObject(item.type, item.id, { center: true });
+});
+els.btnCompareSky.addEventListener('click', () => {
+  const items = getCompareItems(compareType);
+  const itemA = items.find((i) => i.id === compareA);
+  const itemB = items.find((i) => i.id === compareB);
+  if (!itemA || !itemB) return;
+  state.compareFocus = {
+    a: { type: itemA.type, id: itemA.id },
+    b: { type: itemB.type, id: itemB.id },
+  };
+  closeCompare();
+  stopMediaRotation();
+  stopDetailVideo();
+  els.detailSheet.hidden = true;
+  switchTab('sky');
+  state.zoom = 1;
+  state.panX = 0;
+  state.panY = 0;
+  syncTargetBanner();
 });
 
 function openHelp() {
