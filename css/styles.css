@@ -514,6 +514,101 @@ select:focus-visible {
   background: var(--surface-strong);
 }
 
+/* Side-by-Side Comparison Pop-Up */
+.compare-controls {
+  flex: none;
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.75rem 1.05rem;
+  border-block-end: 1px solid var(--border);
+  background: color-mix(in oklch, var(--bg) 35%, var(--bg-elev));
+}
+
+.compare-pickers {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.compare-pickers select {
+  inline-size: 100%;
+  padding-block: 0.48rem;
+  padding-inline: 0.55rem;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.compare-vs {
+  padding-block-end: 0.55rem;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.compare-body {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.cmp-row {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--bg) 52%, transparent);
+}
+
+.cmp-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.cmp-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.cmp-cell {
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-s);
+  border: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
+  background: color-mix(in oklch, var(--bg-elev) 82%, transparent);
+  font-size: var(--step--1);
+  line-height: 1.35;
+  text-align: center;
+}
+
+.cmp-cell.is-winner {
+  border-color: color-mix(in oklch, var(--good) 55%, var(--border));
+  background: color-mix(in oklch, var(--good) 12%, var(--bg-elev));
+  color: var(--good);
+  font-weight: 650;
+}
+
+.compare-footer {
+  gap: 0.5rem;
+}
+
+.compare-footer .btn-ghost {
+  flex: 1;
+  padding-inline: 0.65rem;
+  font-size: var(--step--1);
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+
 .fab-btn {
   display: inline-grid;
   place-items: center;

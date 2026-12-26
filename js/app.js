@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=8';
-import { BRIGHT_STARS } from './bright-stars.js?v=8';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=8';
-import { buildPassport } from './passport.js?v=8';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=9';
+import { BRIGHT_STARS } from './bright-stars.js?v=9';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=9';
+import { buildPassport } from './passport.js?v=9';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=8';
+} from './astro.js?v=9';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -175,7 +175,18 @@ const els = {
   btnCloseDetail: document.getElementById('btn-close-detail'),
   btnDetailFound: document.getElementById('btn-detail-found'),
   btnDetailCenter: document.getElementById('btn-detail-center'),
+  btnDetailCompare: document.getElementById('btn-detail-compare'),
   btnDetailClear: document.getElementById('btn-detail-clear'),
+  btnOpenCompare: document.getElementById('btn-open-compare'),
+  compareModal: document.getElementById('compare-modal'),
+  btnCompareClose: document.getElementById('btn-compare-close'),
+  btnCompareDone: document.getElementById('btn-compare-done'),
+  btnCompareViewA: document.getElementById('btn-compare-view-a'),
+  btnCompareViewB: document.getElementById('btn-compare-view-b'),
+  compareTypeChips: Array.from(document.querySelectorAll('.cmp-type-chip')),
+  compareSelectA: document.getElementById('compare-select-a'),
+  compareSelectB: document.getElementById('compare-select-b'),
+  compareBody: document.getElementById('compare-body'),
   detailSpottedStamp: document.getElementById('detail-spotted-stamp'),
   viewSky: document.getElementById('view-sky'),
   viewLookup: document.getElementById('view-lookup'),
@@ -2293,6 +2304,234 @@ els.canvas.addEventListener('keydown', (e) => {
   }
 });
 
+// Side-by-Side Comparison Pop-Up
+let compareType = 'constellation';
+let compareA = 'orion';
+let compareB = 'ursa_major';
+
+const COMPARE_DEFAULTS = {
+  constellation: ['orion', 'ursa_major'],
+  star: ['cma_alp', 'ori_alp'],
+  planet: ['venus', 'jupiter'],
+  messier: ['m31', 'm42'],
+};
+
+function getCompareItems(type) {
+  if (type === 'constellation') {
+    return CONSTELLATIONS.map((c) => ({ type: 'constellation', id: c.id, name: c.name, raw: c }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  if (type === 'star') {
+    return STARS.map((s) => ({ type: 'star', id: s.id, name: `${s.name} (${s.bayer})`, raw: s }))
+      .sort((a, b) => a.raw.mag - b.raw.mag);
+  }
+  if (type === 'planet') {
+    const bodies = latestMoonPos ? [latestMoonPos, ...latestPlanets] : [...latestPlanets];
+    return bodies.map((b) => ({
+      type: b.id === 'moon' ? 'moon' : 'planet',
+      id: b.id,
+      name: b.id === 'moon' ? `${b.emoji} Moon` : b.name,
+      raw: b,
+    }));
+  }
+  return MESSIER_OBJECTS.map((m) => ({ type: 'messier', id: m.id, name: m.name, raw: m }));
+}
+
+function makeCompareRow(label, valA, valB, winner = null) {
+  const row = document.createElement('div');
+  row.className = 'cmp-row';
+  const lbl = document.createElement('span');
+  lbl.className = 'cmp-label';
+  lbl.textContent = label;
+  const cols = document.createElement('div');
+  cols.className = 'cmp-cols';
+
+  const cellA = document.createElement('div');
+  cellA.className = winner === 'a' ? 'cmp-cell is-winner' : 'cmp-cell';
+  cellA.textContent = valA;
+
+  const cellB = document.createElement('div');
+  cellB.className = winner === 'b' ? 'cmp-cell is-winner' : 'cmp-cell';
+  cellB.textContent = valB;
+
+  cols.append(cellA, cellB);
+  row.append(lbl, cols);
+  return row;
+}
+
+function populateCompareSelects() {
+  const items = getCompareItems(compareType);
+  const fill = (selectEl, selectedId) => {
+    selectEl.replaceChildren();
+    for (const item of items) {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.name;
+      if (item.id === selectedId) opt.selected = true;
+      selectEl.appendChild(opt);
+    }
+  };
+  if (!items.some((i) => i.id === compareA)) compareA = items[0]?.id || '';
+  if (!items.some((i) => i.id === compareB)) compareB = items[1]?.id || items[0]?.id || '';
+  fill(els.compareSelectA, compareA);
+  fill(els.compareSelectB, compareB);
+
+  for (const chip of els.compareTypeChips) {
+    const active = chip.dataset.cmpType === compareType;
+    chip.classList.toggle('is-active', active);
+    chip.setAttribute('aria-selected', String(active));
+  }
+}
+
+function renderComparison() {
+  const items = getCompareItems(compareType);
+  const itemA = items.find((i) => i.id === compareA);
+  const itemB = items.find((i) => i.id === compareB);
+  els.compareBody.replaceChildren();
+  if (!itemA || !itemB) return;
+
+  const posA = getObjectPosition(itemA.type, itemA.id);
+  const posB = getObjectPosition(itemB.type, itemB.id);
+  const passA = buildPassport(itemA.type, itemA.raw);
+  const passB = buildPassport(itemB.type, itemB.raw);
+
+  const visA = posA ? (itemA.type === 'constellation' ? posA.isVisible : posA.alt > 0) : false;
+  const visB = posB ? (itemB.type === 'constellation' ? posB.isVisible : posB.alt > 0) : false;
+  const altA = posA ? Math.round(posA.alt) : -90;
+  const altB = posB ? Math.round(posB.alt) : -90;
+
+  els.btnCompareViewA.textContent = `View ${getObjectName(itemA.type, itemA.id) || 'A'}`;
+  els.btnCompareViewB.textContent = `View ${getObjectName(itemB.type, itemB.id) || 'B'}`;
+
+  const rows = [
+    makeCompareRow(
+      'Visible Right Now',
+      visA ? '✓ Above horizon' : 'Below horizon',
+      visB ? '✓ Above horizon' : 'Below horizon',
+      visA !== visB ? (visA ? 'a' : 'b') : null
+    ),
+    makeCompareRow(
+      'Altitude (Height)',
+      posA ? `${altA}° (${armLengthRuleOfThumb(altA)})` : '—',
+      posB ? `${altB}° (${armLengthRuleOfThumb(altB)})` : '—',
+      altA !== altB ? (altA > altB ? 'a' : 'b') : null
+    ),
+    makeCompareRow(
+      'Compass Direction',
+      posA ? `${compassDirection(posA.az)} (${Math.round(posA.az)}°)` : '—',
+      posB ? `${compassDirection(posB.az)} (${Math.round(posB.az)}°)` : '—'
+    ),
+  ];
+
+  if (compareType === 'constellation') {
+    rows.push(
+      makeCompareRow('Brightest Star', itemA.raw.brightest, itemB.raw.brightest),
+      makeCompareRow('Best Season', itemA.raw.bestSeason, itemB.raw.bestSeason),
+      makeCompareRow('Hemisphere', itemA.raw.hemisphere, itemB.raw.hemisphere)
+    );
+  } else {
+    const magA = typeof itemA.raw.mag === 'number' ? itemA.raw.mag : null;
+    const magB = typeof itemB.raw.mag === 'number' ? itemB.raw.mag : null;
+    if (magA !== null && magB !== null) {
+      rows.push(
+        makeCompareRow(
+          'Brightness (Magnitude)',
+          `Mag ${magA.toFixed(2)}`,
+          `Mag ${magB.toFixed(2)}`,
+          magA !== magB ? (magA < magB ? 'a' : 'b') : null
+        )
+      );
+    } else if (itemA.type === 'moon' || itemB.type === 'moon') {
+      rows.push(
+        makeCompareRow(
+          'Key Metric',
+          itemA.type === 'moon' ? `${itemA.raw.illumination}% lit` : `Mag ${itemA.raw.mag.toFixed(1)}`,
+          itemB.type === 'moon' ? `${itemB.raw.illumination}% lit` : `Mag ${itemB.raw.mag.toFixed(1)}`
+        )
+      );
+    }
+  }
+
+  rows.push(
+    makeCompareRow('Distance from Earth', passA.distanceLy, passB.distanceLy),
+    makeCompareRow('Name Origin', passA.nameOrigin, passB.nameOrigin),
+    makeCompareRow('Cataloged', passA.catalogDate, passB.catalogDate),
+    makeCompareRow(
+      'Your Logbook',
+      isSpotted(itemA.type, itemA.id) ? '✓ Spotted' : 'Not yet',
+      isSpotted(itemB.type, itemB.id) ? '✓ Spotted' : 'Not yet',
+      isSpotted(itemA.type, itemA.id) !== isSpotted(itemB.type, itemB.id)
+        ? (isSpotted(itemA.type, itemA.id) ? 'a' : 'b')
+        : null
+    )
+  );
+
+  els.compareBody.replaceChildren(...rows);
+}
+
+function openCompare(presetType = null, presetIdA = null) {
+  if (presetType) {
+    compareType = presetType === 'moon' ? 'planet' : presetType;
+    const defaults = COMPARE_DEFAULTS[compareType] || [];
+    compareA = presetIdA || defaults[0] || '';
+    compareB = defaults.find((id) => id !== compareA) || defaults[1] || '';
+  }
+  populateCompareSelects();
+  renderComparison();
+  els.compareModal.hidden = false;
+  els.btnCompareClose.focus();
+}
+
+function closeCompare() {
+  els.compareModal.hidden = true;
+}
+
+els.btnOpenCompare.addEventListener('click', () => openCompare());
+els.btnDetailCompare.addEventListener('click', () => {
+  if (!state.selected) {
+    openCompare();
+    return;
+  }
+  openCompare(state.selected.type, state.selected.id);
+});
+els.btnCompareClose.addEventListener('click', closeCompare);
+els.btnCompareDone.addEventListener('click', closeCompare);
+els.compareModal.addEventListener('click', (e) => {
+  if (e.target === els.compareModal) closeCompare();
+});
+els.compareTypeChips.forEach((chip) => {
+  chip.addEventListener('click', () => {
+    compareType = chip.dataset.cmpType;
+    const defaults = COMPARE_DEFAULTS[compareType] || [];
+    compareA = defaults[0] || '';
+    compareB = defaults[1] || '';
+    populateCompareSelects();
+    renderComparison();
+  });
+});
+els.compareSelectA.addEventListener('change', (e) => {
+  compareA = e.target.value;
+  renderComparison();
+});
+els.compareSelectB.addEventListener('change', (e) => {
+  compareB = e.target.value;
+  renderComparison();
+});
+els.btnCompareViewA.addEventListener('click', () => {
+  const item = getCompareItems(compareType).find((i) => i.id === compareA);
+  if (!item) return;
+  closeCompare();
+  switchTab('sky');
+  selectObject(item.type, item.id, { center: true });
+});
+els.btnCompareViewB.addEventListener('click', () => {
+  const item = getCompareItems(compareType).find((i) => i.id === compareB);
+  if (!item) return;
+  closeCompare();
+  switchTab('sky');
+  selectObject(item.type, item.id, { center: true });
+});
+
 function openHelp() {
   els.helpModal.hidden = false;
   els.btnHelp.setAttribute('aria-expanded', 'true');
@@ -2314,6 +2553,10 @@ els.helpModal.addEventListener('click', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (!els.compareModal.hidden) {
+      closeCompare();
+      return;
+    }
     if (!els.helpModal.hidden) {
       closeHelp();
       return;

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow, noarchive" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://upload.wikimedia.org https://images-assets.nasa.gov https://alasky.cds.unistra.fr; media-src 'self' https://images-assets.nasa.gov; manifest-src 'self'; connect-src 'self' https://en.wikipedia.org https://images-api.nasa.gov; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://upload.wikimedia.org https://images-assets.nasa.gov https://images.nasa.gov https://alasky.cds.unistra.fr https://alaskybis.cds.unistra.fr; media-src 'self' https://images-assets.nasa.gov; manifest-src 'self'; connect-src 'self' https://en.wikipedia.org https://images-api.nasa.gov; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="color-scheme" content="dark" />
   <meta name="theme-color" content="#060912" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,7 +14,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./css/styles.css?v=8" />
+  <link rel="stylesheet" href="./css/styles.css?v=9" />
 </head>
 <body>
   <div class="app-shell">
@@ -155,6 +155,7 @@
           <div class="sheet-actions">
             <button class="btn-found" id="btn-detail-found" type="button" aria-pressed="false">★ Found It!</button>
             <button class="btn-primary" id="btn-detail-center" type="button">Point</button>
+            <button class="btn-ghost" id="btn-detail-compare" type="button" title="Compare with another object">Compare</button>
             <button class="btn-ghost" id="btn-detail-clear" type="button">Clear</button>
           </div>
           <p class="spotted-stamp" id="detail-spotted-stamp" hidden></p>
@@ -164,7 +165,10 @@
       <!-- View 2: Constellation & Star Lookup -->
       <section class="view view-panel" id="view-lookup" aria-label="Constellation and Star Lookup" hidden>
         <div class="panel-header">
-          <h1 class="panel-title">Lookup</h1>
+          <div class="log-head-row">
+            <h1 class="panel-title">Lookup</h1>
+            <button class="btn-small" id="btn-open-compare" type="button" aria-haspopup="dialog">Compare</button>
+          </div>
           <label class="search-field">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7"/>
@@ -424,6 +428,52 @@
       </div>
     </div>
 
+    <!-- Full-Screen Side-by-Side Comparison Pop-Up -->
+    <div class="help-modal" id="compare-modal" role="dialog" aria-modal="true" aria-labelledby="compare-modal-title" hidden>
+      <div class="help-sheet compare-sheet">
+        <div class="help-header">
+          <div>
+            <h2 class="help-title" id="compare-modal-title">Compare Sky Objects</h2>
+            <p class="help-subtitle">Side-by-side sky height, brightness, distance &amp; lore</p>
+          </div>
+          <button class="icon-btn icon-btn-sm" id="btn-compare-close" type="button" aria-label="Close comparison">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="compare-controls">
+          <div class="filter-row" role="tablist" aria-label="Comparison category">
+            <button class="cmp-type-chip filter-chip is-active" type="button" data-cmp-type="constellation" role="tab" aria-selected="true">Constellations</button>
+            <button class="cmp-type-chip filter-chip" type="button" data-cmp-type="star" role="tab" aria-selected="false">Stars</button>
+            <button class="cmp-type-chip filter-chip" type="button" data-cmp-type="planet" role="tab" aria-selected="false">Planets &amp; Moon</button>
+            <button class="cmp-type-chip filter-chip" type="button" data-cmp-type="messier" role="tab" aria-selected="false">Deep Sky</button>
+          </div>
+
+          <div class="compare-pickers">
+            <label class="field-label">
+              <span>First</span>
+              <select id="compare-select-a"></select>
+            </label>
+            <span class="compare-vs" aria-hidden="true">vs</span>
+            <label class="field-label">
+              <span>Second</span>
+              <select id="compare-select-b"></select>
+            </label>
+          </div>
+        </div>
+
+        <div class="help-body compare-body" id="compare-body"></div>
+
+        <div class="help-footer compare-footer">
+          <button class="btn-ghost" id="btn-compare-view-a" type="button">View A</button>
+          <button class="btn-ghost" id="btn-compare-view-b" type="button">View B</button>
+          <button class="btn-primary" id="btn-compare-done" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Bottom Tab Bar -->
     <nav class="bottom-nav" aria-label="Primary navigation">
       <button class="nav-tab is-active" type="button" data-tab="sky" aria-current="page">
@@ -461,6 +511,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=8"></script>
+  <script type="module" src="./js/app.js?v=9"></script>
 </body>
 </html>
