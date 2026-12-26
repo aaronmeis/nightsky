@@ -1,9 +1,9 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=18';
-import { BRIGHT_STARS } from './bright-stars.js?v=18';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=18';
-import { buildPassport } from './passport.js?v=18';
-import { startSpatialTrack, stopSpatialTrack } from './space-audio.js?v=18';
-import { HOSTED_AUDIO_MAP } from './audio-map.js?v=18';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=19';
+import { BRIGHT_STARS } from './bright-stars.js?v=19';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=19';
+import { buildPassport } from './passport.js?v=19';
+import { startSpatialTrack, stopSpatialTrack } from './space-audio.js?v=19';
+import { HOSTED_AUDIO_MAP } from './audio-map.js?v=19';
 import {
   mod,
   lstDegrees,
@@ -17,7 +17,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=18';
+} from './astro.js?v=19';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';

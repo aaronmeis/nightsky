@@ -1,4 +1,4 @@
-// Hosted ElevenLabs MP3 narration map (52 studio clips, lazy-loaded on click)
+// Hosted ElevenLabs MP3 narration map (102 studio clips, lazy-loaded on click)
 export const HOSTED_AUDIO_MAP = {
   "constellation:andromeda": {
     "file": "./audio/2026-12-26-constellation-andromeda.mp3",
@@ -108,9 +108,33 @@ export const HOSTED_AUDIO_MAP = {
     "file": "./audio/2026-12-26-messier-m13.mp3",
     "voiceLabel": "Miles (ElevenLabs)"
   },
+  "messier:m17": {
+    "file": "./audio/2026-12-26-messier-m17.mp3",
+    "voiceLabel": "Tomas (ElevenLabs)"
+  },
+  "messier:m20": {
+    "file": "./audio/2026-12-26-messier-m20.mp3",
+    "voiceLabel": "Jackie (ElevenLabs)"
+  },
+  "messier:m22": {
+    "file": "./audio/2026-12-26-messier-m22.mp3",
+    "voiceLabel": "Hayden (ElevenLabs)"
+  },
+  "messier:m27": {
+    "file": "./audio/2026-12-26-messier-m27.mp3",
+    "voiceLabel": "DJ Wibbly (ElevenLabs)"
+  },
   "messier:m31": {
     "file": "./audio/2026-12-26-messier-m31.mp3",
     "voiceLabel": "Ethan (ElevenLabs)"
+  },
+  "messier:m35": {
+    "file": "./audio/2026-12-26-messier-m35.mp3",
+    "voiceLabel": "Boone (ElevenLabs)"
+  },
+  "messier:m4": {
+    "file": "./audio/2026-12-26-messier-m4.mp3",
+    "voiceLabel": "Thoughtsalot (ElevenLabs)"
   },
   "messier:m42": {
     "file": "./audio/2026-12-26-messier-m42.mp3",
@@ -131,6 +155,18 @@ export const HOSTED_AUDIO_MAP = {
   "messier:m57": {
     "file": "./audio/2026-12-26-messier-m57.mp3",
     "voiceLabel": "Iva (ElevenLabs)"
+  },
+  "messier:m6": {
+    "file": "./audio/2026-12-26-messier-m6.mp3",
+    "voiceLabel": "Chris Beck (ElevenLabs)"
+  },
+  "messier:m7": {
+    "file": "./audio/2026-12-26-messier-m7.mp3",
+    "voiceLabel": "Blondie (ElevenLabs)"
+  },
+  "messier:m8": {
+    "file": "./audio/2026-12-26-messier-m8.mp3",
+    "voiceLabel": "Jan (ElevenLabs)"
   },
   "moon:moon": {
     "file": "./audio/2026-12-26-moon-moon.mp3",
@@ -156,29 +192,125 @@ export const HOSTED_AUDIO_MAP = {
     "file": "./audio/2026-12-26-planet-venus.mp3",
     "voiceLabel": "Blondie (ElevenLabs)"
   },
+  "star:and_alp": {
+    "file": "./audio/2026-12-26-star-and-alp.mp3",
+    "voiceLabel": "Shan Shan (ElevenLabs)"
+  },
+  "star:and_bet": {
+    "file": "./audio/2026-12-26-star-and-bet.mp3",
+    "voiceLabel": "Miles (ElevenLabs)"
+  },
+  "star:and_gam": {
+    "file": "./audio/2026-12-26-star-and-gam.mp3",
+    "voiceLabel": "Ananya (ElevenLabs)"
+  },
   "star:aql_alp": {
     "file": "./audio/2026-12-26-star-aql-alp.mp3",
     "voiceLabel": "Chris Beck (ElevenLabs)"
+  },
+  "star:ari_alp": {
+    "file": "./audio/2026-12-26-star-ari-alp.mp3",
+    "voiceLabel": "Iva (ElevenLabs)"
   },
   "star:aur_alp": {
     "file": "./audio/2026-12-26-star-aur-alp.mp3",
     "voiceLabel": "Tomas (ElevenLabs)"
   },
+  "star:aur_bet": {
+    "file": "./audio/2026-12-26-star-aur-bet.mp3",
+    "voiceLabel": "Michael C. Vincent (ElevenLabs)"
+  },
   "star:boo_alp": {
     "file": "./audio/2026-12-26-star-boo-alp.mp3",
     "voiceLabel": "Ember (ElevenLabs)"
+  },
+  "star:car_alp": {
+    "file": "./audio/2026-12-26-star-car-alp.mp3",
+    "voiceLabel": "AaronM (ElevenLabs)"
+  },
+  "star:cas_alp": {
+    "file": "./audio/2026-12-26-star-cas-alp.mp3",
+    "voiceLabel": "Tomas (ElevenLabs)"
   },
   "star:cen_alp": {
     "file": "./audio/2026-12-26-star-cen-alp.mp3",
     "voiceLabel": "Daniel (ElevenLabs)"
   },
+  "star:cen_bet": {
+    "file": "./audio/2026-12-26-star-cen-bet.mp3",
+    "voiceLabel": "Daniel (ElevenLabs)"
+  },
+  "star:cen_the": {
+    "file": "./audio/2026-12-26-star-cen-the.mp3",
+    "voiceLabel": "Bill Oxley (ElevenLabs)"
+  },
   "star:cma_alp": {
     "file": "./audio/2026-12-26-star-cma-alp.mp3",
     "voiceLabel": "Ananya (ElevenLabs)"
   },
+  "star:cma_bet": {
+    "file": "./audio/2026-12-26-star-cma-bet.mp3",
+    "voiceLabel": "Daniel (ElevenLabs)"
+  },
+  "star:cma_del": {
+    "file": "./audio/2026-12-26-star-cma-del.mp3",
+    "voiceLabel": "Thoughtsalot (ElevenLabs)"
+  },
+  "star:cma_eps": {
+    "file": "./audio/2026-12-26-star-cma-eps.mp3",
+    "voiceLabel": "Ember (ElevenLabs)"
+  },
+  "star:cmi_alp": {
+    "file": "./audio/2026-12-26-star-cmi-alp.mp3",
+    "voiceLabel": "Michael C. Vincent (ElevenLabs)"
+  },
+  "star:crb_alp": {
+    "file": "./audio/2026-12-26-star-crb-alp.mp3",
+    "voiceLabel": "Hayden (ElevenLabs)"
+  },
+  "star:cru_alp": {
+    "file": "./audio/2026-12-26-star-cru-alp.mp3",
+    "voiceLabel": "Iva (ElevenLabs)"
+  },
+  "star:cru_bet": {
+    "file": "./audio/2026-12-26-star-cru-bet.mp3",
+    "voiceLabel": "Miles (ElevenLabs)"
+  },
+  "star:cru_gam": {
+    "file": "./audio/2026-12-26-star-cru-gam.mp3",
+    "voiceLabel": "Claire (ElevenLabs)"
+  },
   "star:cyg_alp": {
     "file": "./audio/2026-12-26-star-cyg-alp.mp3",
     "voiceLabel": "Shan Shan (ElevenLabs)"
+  },
+  "star:cyg_gam": {
+    "file": "./audio/2026-12-26-star-cyg-gam.mp3",
+    "voiceLabel": "Jan (ElevenLabs)"
+  },
+  "star:eri_alp": {
+    "file": "./audio/2026-12-26-star-eri-alp.mp3",
+    "voiceLabel": "Ethan (ElevenLabs)"
+  },
+  "star:gem_alp": {
+    "file": "./audio/2026-12-26-star-gem-alp.mp3",
+    "voiceLabel": "Lulu (ElevenLabs)"
+  },
+  "star:gem_bet": {
+    "file": "./audio/2026-12-26-star-gem-bet.mp3",
+    "voiceLabel": "NEXUS Architect (ElevenLabs)"
+  },
+  "star:gem_gam": {
+    "file": "./audio/2026-12-26-star-gem-gam.mp3",
+    "voiceLabel": "Ethan (ElevenLabs)"
+  },
+  "star:leo_alp": {
+    "file": "./audio/2026-12-26-star-leo-alp.mp3",
+    "voiceLabel": "Bill Oxley (ElevenLabs)"
+  },
+  "star:leo_bet": {
+    "file": "./audio/2026-12-26-star-leo-bet.mp3",
+    "voiceLabel": "Kai (ElevenLabs)"
   },
   "star:lyr_alp": {
     "file": "./audio/2026-12-26-star-lyr-alp.mp3",
@@ -192,17 +324,85 @@ export const HOSTED_AUDIO_MAP = {
     "file": "./audio/2026-12-26-star-ori-bet.mp3",
     "voiceLabel": "Claire (ElevenLabs)"
   },
+  "star:ori_del": {
+    "file": "./audio/2026-12-26-star-ori-del.mp3",
+    "voiceLabel": "Jackie (ElevenLabs)"
+  },
+  "star:ori_eps": {
+    "file": "./audio/2026-12-26-star-ori-eps.mp3",
+    "voiceLabel": "Jackie (ElevenLabs)"
+  },
+  "star:ori_gam": {
+    "file": "./audio/2026-12-26-star-ori-gam.mp3",
+    "voiceLabel": "Kai (ElevenLabs)"
+  },
+  "star:ori_kap": {
+    "file": "./audio/2026-12-26-star-ori-kap.mp3",
+    "voiceLabel": "Lulu (ElevenLabs)"
+  },
+  "star:ori_zet": {
+    "file": "./audio/2026-12-26-star-ori-zet.mp3",
+    "voiceLabel": "Hayden (ElevenLabs)"
+  },
+  "star:per_alp": {
+    "file": "./audio/2026-12-26-star-per-alp.mp3",
+    "voiceLabel": "Chris Beck (ElevenLabs)"
+  },
+  "star:per_bet": {
+    "file": "./audio/2026-12-26-star-per-bet.mp3",
+    "voiceLabel": "Claire (ElevenLabs)"
+  },
+  "star:psa_alp": {
+    "file": "./audio/2026-12-26-star-psa-alp.mp3",
+    "voiceLabel": "Shan Shan (ElevenLabs)"
+  },
   "star:sco_alp": {
     "file": "./audio/2026-12-26-star-sco-alp.mp3",
     "voiceLabel": "Kai (ElevenLabs)"
+  },
+  "star:sco_lam": {
+    "file": "./audio/2026-12-26-star-sco-lam.mp3",
+    "voiceLabel": "Ananya (ElevenLabs)"
+  },
+  "star:sco_the": {
+    "file": "./audio/2026-12-26-star-sco-the.mp3",
+    "voiceLabel": "AaronM (ElevenLabs)"
+  },
+  "star:sgr_eps": {
+    "file": "./audio/2026-12-26-star-sgr-eps.mp3",
+    "voiceLabel": "Boone (ElevenLabs)"
+  },
+  "star:sgr_sig": {
+    "file": "./audio/2026-12-26-star-sgr-sig.mp3",
+    "voiceLabel": "NEXUS Architect (ElevenLabs)"
   },
   "star:tau_alp": {
     "file": "./audio/2026-12-26-star-tau-alp.mp3",
     "voiceLabel": "AaronM (ElevenLabs)"
   },
+  "star:tau_bet": {
+    "file": "./audio/2026-12-26-star-tau-bet.mp3",
+    "voiceLabel": "Jan (ElevenLabs)"
+  },
+  "star:uma_alp": {
+    "file": "./audio/2026-12-26-star-uma-alp.mp3",
+    "voiceLabel": "Blondie (ElevenLabs)"
+  },
+  "star:uma_eps": {
+    "file": "./audio/2026-12-26-star-uma-eps.mp3",
+    "voiceLabel": "Tomas (ElevenLabs)"
+  },
+  "star:uma_eta": {
+    "file": "./audio/2026-12-26-star-uma-eta.mp3",
+    "voiceLabel": "DJ Wibbly (ElevenLabs)"
+  },
   "star:umi_alp": {
     "file": "./audio/2026-12-26-star-umi-alp.mp3",
     "voiceLabel": "Bill Oxley (ElevenLabs)"
+  },
+  "star:umi_bet": {
+    "file": "./audio/2026-12-26-star-umi-bet.mp3",
+    "voiceLabel": "Ember (ElevenLabs)"
   },
   "star:vir_alp": {
     "file": "./audio/2026-12-26-star-vir-alp.mp3",
