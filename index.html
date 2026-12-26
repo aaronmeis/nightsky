@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./css/styles.css?v=5" />
+  <link rel="stylesheet" href="./css/styles.css?v=7" />
 </head>
 <body>
   <div class="app-shell">
@@ -330,6 +330,96 @@
       </section>
     </main>
 
+    <!-- Anytime Floating Help Button (Bottom Right above nav) -->
+    <button class="help-fab" id="btn-help" type="button" aria-label="Open Quick Guide and Help" aria-haspopup="dialog" aria-expanded="false" title="Help &amp; Quick Guide">?</button>
+
+    <!-- Full-Screen Quick Guide Pop-Up -->
+    <div class="help-modal" id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-modal-title" hidden>
+      <div class="help-sheet">
+        <div class="help-header">
+          <div>
+            <h2 class="help-title" id="help-modal-title">NightSky Quick Guide</h2>
+            <p class="help-subtitle">Everything you can do &amp; check out tonight</p>
+          </div>
+          <button class="icon-btn icon-btn-sm" id="btn-help-close" type="button" aria-label="Close help guide">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="help-body">
+          <div class="help-item">
+            <div class="help-icon" aria-hidden="true">✦</div>
+            <div>
+              <h3>Sky Map &amp; Gestures</h3>
+              <p>Drag to rotate your compass heading, pinch (or scroll) to zoom in and reveal all 1,627 real stars down to magnitude 5.0, and tap any star, constellation, planet, Moon, or Messier diamond to inspect it.</p>
+            </div>
+          </div>
+
+          <div class="help-item">
+            <div class="help-icon" aria-hidden="true">🧭</div>
+            <div>
+              <h3>Live Compass Mode</h3>
+              <p>Tap the compass button in the top-right to rotate the sky automatically as you turn your phone. If a device has no sensor (or doesn’t respond within 2.5 seconds), it switches cleanly back to manual drag.</p>
+            </div>
+          </div>
+
+          <div class="help-item">
+            <div class="help-icon" aria-hidden="true">🌙</div>
+            <div>
+              <h3>Red Night-Vision Mode</h3>
+              <p>Tap the moon button in the top-right to shift the entire app — including photos and videos — into dim red so your eyes stay dark-adapted outdoors.</p>
+            </div>
+          </div>
+
+          <div class="help-item">
+            <div class="help-icon" aria-hidden="true">▶</div>
+            <div>
+              <h3>Photos, Videos &amp; Sightline Guide</h3>
+              <p>Every pop-up shows a rotating gallery of verified NASA photos, Wikipedia thumbnails, real DSS2 telescope cutouts, and NASA video clips (auto-rotates when 3+ verified items exist; use <strong>‹ / ›</strong> or <strong>Photo / Video</strong> anytime). Below that, the side-view <strong>horizon angle</strong> and <strong>compass dial</strong> show you exactly where to turn and how high to look (~1 fist at arm’s length ≈ 10°).</p>
+            </div>
+          </div>
+
+          <div class="help-item">
+            <div class="help-icon" aria-hidden="true">🔎</div>
+            <div>
+              <h3>Lookup &amp; Top Targets Right Now</h3>
+              <p>Open <strong>Lookup</strong> to swipe through auto-ranked highlights currently above your horizon (planets, Moon, iconic constellations, and Messier deep-sky objects), search by name, or filter by category.</p>
+            </div>
+          </div>
+
+          <div class="help-item">
+            <div class="help-icon" aria-hidden="true">★</div>
+            <div>
+              <h3>Logbook &amp; “Found It!” Tracker</h3>
+              <p>Spot something in the real sky? Tap <strong>★ Found It!</strong> inside its pop-up to stamp the date, time, location, and sky bearing into your private <strong>Logbook</strong>, level up your Explorer Rank, and view your personal sightings leaderboard.</p>
+            </div>
+          </div>
+
+          <div class="help-item">
+            <div class="help-icon" aria-hidden="true">⚙</div>
+            <div>
+              <h3>Time &amp; Sky Settings</h3>
+              <p>Set your location with GPS, a city preset, or manual coordinates. Use the <strong>±12h Time Travel</strong> slider or date picker to preview tonight’s sky, and toggle lines, labels, stars, planets, Messier objects, grid, and red mode.</p>
+            </div>
+          </div>
+
+          <div class="help-item">
+            <div class="help-icon" aria-hidden="true">⌨</div>
+            <div>
+              <h3>Phone Tip &amp; Keyboard Shortcuts</h3>
+              <p>On mobile, tap <strong>Share → Add to Home Screen</strong> (iOS) or <strong>Menu → Install app</strong> (Android). On desktop, focus the sky map to use <strong>← / →</strong> rotate, <strong>↑ / ↓</strong> tilt, <strong>+ / −</strong> zoom, <strong>0</strong> reset, and <strong>Esc</strong> to close pop-ups.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="help-footer">
+          <button class="btn-primary" id="btn-help-done" type="button">Got it — back to the stars</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Bottom Tab Bar -->
     <nav class="bottom-nav" aria-label="Primary navigation">
       <button class="nav-tab is-active" type="button" data-tab="sky" aria-current="page">
@@ -367,6 +457,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=5"></script>
+  <script type="module" src="./js/app.js?v=6"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=5';
-import { BRIGHT_STARS } from './bright-stars.js?v=5';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=5';
-import { buildPassport } from './passport.js?v=5';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=6';
+import { BRIGHT_STARS } from './bright-stars.js?v=6';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=6';
+import { buildPassport } from './passport.js?v=6';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=5';
+} from './astro.js?v=6';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -135,6 +135,10 @@ const els = {
   btnZoomIn: document.getElementById('btn-zoom-in'),
   btnZoomOut: document.getElementById('btn-zoom-out'),
   btnResetView: document.getElementById('btn-reset-view'),
+  btnHelp: document.getElementById('btn-help'),
+  helpModal: document.getElementById('help-modal'),
+  btnHelpClose: document.getElementById('btn-help-close'),
+  btnHelpDone: document.getElementById('btn-help-done'),
   targetBanner: document.getElementById('target-banner'),
   targetBannerText: document.getElementById('target-banner-text'),
   btnClearTarget: document.getElementById('btn-clear-target'),
@@ -2255,10 +2259,36 @@ els.canvas.addEventListener('keydown', (e) => {
   }
 });
 
+function openHelp() {
+  els.helpModal.hidden = false;
+  els.btnHelp.setAttribute('aria-expanded', 'true');
+  els.btnHelpClose.focus();
+}
+
+function closeHelp() {
+  els.helpModal.hidden = true;
+  els.btnHelp.setAttribute('aria-expanded', 'false');
+  els.btnHelp.focus();
+}
+
+els.btnHelp.addEventListener('click', openHelp);
+els.btnHelpClose.addEventListener('click', closeHelp);
+els.btnHelpDone.addEventListener('click', closeHelp);
+els.helpModal.addEventListener('click', (e) => {
+  if (e.target === els.helpModal) closeHelp();
+});
+
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !els.detailSheet.hidden) {
-    stopDetailVideo();
-    els.detailSheet.hidden = true;
+  if (e.key === 'Escape') {
+    if (!els.helpModal.hidden) {
+      closeHelp();
+      return;
+    }
+    if (!els.detailSheet.hidden) {
+      stopMediaRotation();
+      stopDetailVideo();
+      els.detailSheet.hidden = true;
+    }
   }
 });
 
