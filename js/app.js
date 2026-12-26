@@ -1,8 +1,9 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=17';
-import { BRIGHT_STARS } from './bright-stars.js?v=17';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=17';
-import { buildPassport } from './passport.js?v=17';
-import { startSpatialTrack, stopSpatialTrack } from './space-audio.js?v=17';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=18';
+import { BRIGHT_STARS } from './bright-stars.js?v=18';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=18';
+import { buildPassport } from './passport.js?v=18';
+import { startSpatialTrack, stopSpatialTrack } from './space-audio.js?v=18';
+import { HOSTED_AUDIO_MAP } from './audio-map.js?v=18';
 import {
   mod,
   lstDegrees,
@@ -16,7 +17,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=17';
+} from './astro.js?v=18';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -262,23 +263,7 @@ let mediaRotateTimer = null;
 let activeMediaMode = 'photo';
 let lastMediaKey = null;
 
-// Hosted ElevenLabs MP3 narrations (lazy-loaded on click, paired with Web Audio spatial track)
-const HOSTED_AUDIO_MAP = {
-  'constellation:orion': { file: './audio/2026-12-26-constellation-orion.mp3', voiceLabel: 'Miles (ElevenLabs)' },
-  'constellation:ursa_major': { file: './audio/2026-12-26-constellation-ursa-major.mp3', voiceLabel: 'Hayden (ElevenLabs)' },
-  'constellation:cassiopeia': { file: './audio/2026-12-26-constellation-cassiopeia.mp3', voiceLabel: 'Iva (ElevenLabs)' },
-  'constellation:cygnus': { file: './audio/2026-12-26-constellation-cygnus.mp3', voiceLabel: 'Jan (ElevenLabs)' },
-  'constellation:scorpius': { file: './audio/2026-12-26-constellation-scorpius.mp3', voiceLabel: 'Michael C. Vincent (ElevenLabs)' },
-  'star:cma_alp': { file: './audio/2026-12-26-star-cma-alp.mp3', voiceLabel: 'Ananya (ElevenLabs)' },
-  'star:ori_alp': { file: './audio/2026-12-26-star-ori-alp.mp3', voiceLabel: 'Boone (ElevenLabs)' },
-  'star:umi_alp': { file: './audio/2026-12-26-star-umi-alp.mp3', voiceLabel: 'Bill Oxley (ElevenLabs)' },
-  'planet:venus': { file: './audio/2026-12-26-planet-venus.mp3', voiceLabel: 'Blondie (ElevenLabs)' },
-  'planet:jupiter': { file: './audio/2026-12-26-planet-jupiter.mp3', voiceLabel: 'NEXUS Architect (ElevenLabs)' },
-  'moon:moon': { file: './audio/2026-12-26-moon-moon.mp3', voiceLabel: 'Jackie (ElevenLabs)' },
-  'messier:m31': { file: './audio/2026-12-26-messier-m31.mp3', voiceLabel: 'Ethan (ElevenLabs)' },
-};
-
-// Randomized voice narration (ElevenLabs MP3s for flagship objects + Web Speech fallback)
+// Randomized voice narration (52 hosted ElevenLabs MP3s + Web Speech fallback)
 const objectVoiceMap = new Map();
 let isSpeaking = false;
 let currentUtter = null;
