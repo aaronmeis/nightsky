@@ -1,4 +1,5 @@
 import { STARS, STAR_MAP, CONSTELLATIONS, PRESET_LOCATIONS } from './catalog.js';
+import { fetchObjectMedia, getOrgLinks } from './media.js';
 import {
   mod,
   lstDegrees,
@@ -120,7 +121,15 @@ const els = {
   detailSubtitle: document.getElementById('detail-subtitle'),
   detailMetrics: document.getElementById('detail-metrics'),
   detailSummary: document.getElementById('detail-summary'),
+  detailLatest: document.getElementById('detail-latest'),
   detailTip: document.getElementById('detail-tip'),
+  detailPhoto: document.getElementById('detail-photo'),
+  detailVideo: document.getElementById('detail-video'),
+  detailMediaBadge: document.getElementById('detail-media-badge'),
+  mediaSwitch: document.getElementById('media-switch'),
+  btnMediaPhoto: document.getElementById('btn-media-photo'),
+  btnMediaVideo: document.getElementById('btn-media-video'),
+  detailOrgLinks: document.getElementById('detail-org-links'),
   btnCloseDetail: document.getElementById('btn-close-detail'),
   btnDetailCenter: document.getElementById('btn-detail-center'),
   btnDetailClear: document.getElementById('btn-detail-clear'),
@@ -164,6 +173,140 @@ let dpr = 1;
 let animFrameId = null;
 let targetHeading = null;
 let hintTimer = null;
+let mediaAbort = null;
+let currentMedia = null;
+let activeMediaMode = 'photo';
+let lastMediaKey = null;
+
+function stopDetailVideo() {
+  try {
+    els.detailVideo.pause();
+  } catch {
+    // Ignore pause errors if not loaded
+  }
+}
+
+function setMediaMode(mode) {
+  activeMediaMode = mode;
+  const showVideo = mode === 'video' && currentMedia?.video?.url;
+  els.detailPhoto.hidden = Boolean(showVideo);
+  els.detailVideo.hidden = !showVideo;
+  els.btnMediaPhoto.classList.toggle('is-active', !showVideo);
+  els.btnMediaVideo.classList.toggle('is-active', Boolean(showVideo));
+
+  if (showVideo) {
+    if (els.detailVideo.getAttribute('src') !== currentMedia.video.url) {
+      els.detailVideo.setAttribute('src', currentMedia.video.url);
+      if (currentMedia.video.poster) {
+        els.detailVideo.setAttribute('poster', currentMedia.video.poster);
+      } else {
+        els.detailVideo.removeAttribute('poster');
+      }
+    }
+    els.detailMediaBadge.textContent = `Video · ${currentMedia.video.source}`;
+    els.detailVideo.play().catch(() => {
+      // Autoplay blocked on some browsers — native controls remain visible
+    });
+  } else {
+    stopDetailVideo();
+    els.detailMediaBadge.textContent = currentMedia?.photo
+      ? `Photo · ${currentMedia.photo.source}`
+      : 'Generic star preview';
+  }
+}
+
+function renderOrgLinks(links) {
+  els.detailOrgLinks.replaceChildren();
+  for (const link of links) {
+    const a = document.createElement('a');
+    a.className = 'org-link';
+    a.href = link.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.title = link.title;
+    a.textContent = `${link.label} ↗`;
+    els.detailOrgLinks.appendChild(a);
+  }
+}
+
+function shortExcerpt(text) {
+  if (!text) return '';
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= 240) return clean;
+  const cut = clean.slice(0, 240);
+  const lastPeriod = cut.lastIndexOf('. ');
+  return lastPeriod > 90 ? cut.slice(0, lastPeriod + 1) : `${cut.trim()}…`;
+}
+
+function resetDetailMedia() {
+  stopDetailVideo();
+  els.detailVideo.removeAttribute('src');
+  els.detailVideo.hidden = true;
+  els.detailPhoto.hidden = false;
+  els.detailPhoto.src = './star-fallback.svg';
+  els.detailPhoto.alt = 'Generic star preview';
+  els.mediaSwitch.hidden = true;
+  els.detailMediaBadge.textContent = 'Generic star preview';
+  els.detailLatest.hidden = true;
+  els.detailLatest.textContent = '';
+  currentMedia = null;
+  activeMediaMode = 'photo';
+}
+
+function loadDetailMedia(type, item) {
+  const key = `${type}:${item.id}`;
+  if (lastMediaKey === key) return;
+  lastMediaKey = key;
+
+  if (mediaAbort) {
+    mediaAbort.abort();
+  }
+  mediaAbort = new AbortController();
+  const { signal } = mediaAbort;
+
+  resetDetailMedia();
+  renderOrgLinks(getOrgLinks(type, item));
+  els.detailMediaBadge.textContent = 'Checking latest photo…';
+
+  fetchObjectMedia(type, item, signal)
+    .then((data) => {
+      if (signal.aborted || lastMediaKey !== key) return;
+      currentMedia = data;
+
+      if (data.photo?.url) {
+        els.detailPhoto.src = data.photo.url;
+        els.detailPhoto.alt = `${item.name} — ${data.photo.source}`;
+      } else {
+        els.detailPhoto.src = './star-fallback.svg';
+        els.detailPhoto.alt = `${item.name} generic star preview`;
+      }
+
+      if (data.extract) {
+        els.detailLatest.textContent = shortExcerpt(data.extract);
+        els.detailLatest.hidden = false;
+      }
+
+      renderOrgLinks(data.links);
+
+      if (data.video?.url) {
+        els.mediaSwitch.hidden = false;
+        // Autoplay muted preview clip when motion is allowed; otherwise stay on Photo
+        if (!REDUCED_MOTION) {
+          setMediaMode('video');
+        } else {
+          setMediaMode('photo');
+        }
+      } else {
+        els.mediaSwitch.hidden = true;
+        setMediaMode('photo');
+      }
+    })
+    .catch(() => {
+      if (signal.aborted || lastMediaKey !== key) return;
+      els.detailPhoto.src = './star-fallback.svg';
+      els.detailMediaBadge.textContent = 'Generic star preview';
+    });
+}
 
 function effectiveDate() {
   const base = state.fixedTimeIso ? new Date(state.fixedTimeIso) : new Date();
@@ -606,6 +749,9 @@ function selectObject(type, id, { center = false } = {}) {
 
 function clearSelection() {
   state.selected = null;
+  lastMediaKey = null;
+  if (mediaAbort) mediaAbort.abort();
+  stopDetailVideo();
   els.detailSheet.hidden = true;
   els.targetBanner.hidden = true;
 }
@@ -637,6 +783,7 @@ function updateDetailSheet() {
     els.detailSummary.textContent = c.summary;
     els.detailTip.textContent = `Spotter tip: ${c.tip} Brightest: ${c.brightest}.`;
     els.targetBannerText.textContent = `${c.name} (${pos.direction} · ${Math.round(pos.alt)}°)`;
+    loadDetailMedia('constellation', c);
   } else {
     const s = STAR_MAP[id];
     const pos = latestStarPos[id];
@@ -658,6 +805,7 @@ function updateDetailSheet() {
       ? `Constellation tip: ${parent.tip}`
       : `Best seen when facing ${compassDirection(pos.az)} at about ${Math.max(0, Math.round(pos.alt))}° above the horizon.`;
     els.targetBannerText.textContent = `${s.name} (${compassDirection(pos.az)} · ${Math.round(pos.alt)}°)`;
+    loadDetailMedia('star', s);
   }
 }
 
@@ -986,7 +1134,18 @@ els.btnResetView.addEventListener('click', () => {
 });
 
 els.btnClearTarget.addEventListener('click', clearSelection);
-els.btnCloseDetail.addEventListener('click', () => { els.detailSheet.hidden = true; });
+els.btnCloseDetail.addEventListener('click', () => {
+  stopDetailVideo();
+  els.detailSheet.hidden = true;
+});
+els.btnMediaPhoto.addEventListener('click', () => setMediaMode('photo'));
+els.btnMediaVideo.addEventListener('click', () => setMediaMode('video'));
+els.detailPhoto.addEventListener('error', () => {
+  if (!els.detailPhoto.src.endsWith('star-fallback.svg')) {
+    els.detailPhoto.src = './star-fallback.svg';
+    els.detailMediaBadge.textContent = 'Generic star preview';
+  }
+});
 els.btnDetailClear.addEventListener('click', clearSelection);
 els.btnDetailCenter.addEventListener('click', () => {
   if (!state.selected) return;

@@ -1,0 +1,181 @@
+// Live media enrichment (photos, short NASA MP4 videos, latest Wikipedia summary)
+// and authoritative international astronomy organization links.
+// All endpoints are public, CORS-enabled, and require zero API keys.
+
+const mediaCache = new Map();
+
+function cleanSearchName(type, item) {
+  if (type === 'star') {
+    // Strip parenthetical hints like "Alcyone (Pleiades)" -> "Alcyone"
+    return item.name.replace(/\s*\(.*?\)\s*/g, '').trim();
+  }
+  return item.name.trim();
+}
+
+export function getOrgLinks(type, item, wikiUrl = null) {
+  const query = encodeURIComponent(cleanSearchName(type, item));
+  const simbadIdent = encodeURIComponent(
+    type === 'star' ? (item.bayer || cleanSearchName(type, item)) : `${item.name} constellation`
+  );
+  const iauUrl =
+    type === 'constellation'
+      ? 'https://www.iau.org/public/themes/constellations/'
+      : 'https://www.iau.org/public/themes/naming_stars/';
+  const fallbackWiki =
+    wikiUrl ||
+    `https://en.wikipedia.org/wiki/${encodeURIComponent(
+      cleanSearchName(type, item).replace(/\s+/g, '_') + (type === 'constellation' ? '_(constellation)' : '')
+    )}`;
+
+  return [
+    { label: 'NASA', url: `https://science.nasa.gov/?search=${query}`, title: 'Search NASA Science' },
+    { label: 'IAU', url: iauUrl, title: 'International Astronomical Union' },
+    { label: 'ESA / Hubble', url: `https://esahubble.org/images/?search=${query}`, title: 'ESA/Hubble Image Archive' },
+    { label: 'ESO', url: `https://www.eso.org/public/images/?search=${query}`, title: 'European Southern Observatory' },
+    { label: 'SIMBAD', url: `https://simbad.cds.unistra.fr/simbad/sim-id?Ident=${simbadIdent}`, title: 'SIMBAD Astronomical Database' },
+    { label: 'Wikipedia', url: fallbackWiki, title: 'Read on Wikipedia' },
+  ];
+}
+
+async function fetchWikiSummary(type, item, signal) {
+  const baseName = cleanSearchName(type, item).replace(/\s+/g, '_');
+  const candidates =
+    type === 'constellation'
+      ? [`${baseName}_(constellation)`, baseName]
+      : [baseName, `${baseName}_(star)`];
+
+  for (const title of candidates) {
+    try {
+      const res = await fetch(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
+        { signal }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data.type === 'disambiguation') continue;
+      return {
+        extract: typeof data.extract === 'string' ? data.extract : null,
+        thumbnail: data.thumbnail?.source || data.originalimage?.source || null,
+        url: data.content_urls?.desktop?.page || null,
+        source: 'Wikipedia',
+      };
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+    }
+  }
+  return null;
+}
+
+function titleMatchesQuery(title, rawQuery) {
+  if (!title) return false;
+  const hay = title.toLowerCase();
+  const words = rawQuery.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+  return words.some((w) => hay.includes(w));
+}
+
+async function fetchNasaPhoto(query, signal) {
+  const url = `https://images-api.nasa.gov/search?q=${encodeURIComponent(query)}&media_type=image&page_size=6`;
+  const res = await fetch(url, { signal });
+  if (!res.ok) return null;
+  const data = await res.json();
+  const items = data?.collection?.items || [];
+
+  for (const entry of items) {
+    const meta = entry.data?.[0];
+    const preview = entry.links?.find((l) => l.rel === 'preview' && l.href)?.href;
+    if (!meta || !preview) continue;
+    if (!titleMatchesQuery(meta.title, query)) continue;
+    return {
+      url: preview,
+      title: meta.title || query,
+      source: 'NASA Image Library',
+      pageUrl: `https://images.nasa.gov/details/${encodeURIComponent(meta.nasa_id)}`,
+    };
+  }
+  return null;
+}
+
+async function fetchNasaVideo(query, signal) {
+  const url = `https://images-api.nasa.gov/search?q=${encodeURIComponent(query)}&media_type=video&page_size=5`;
+  const res = await fetch(url, { signal });
+  if (!res.ok) return null;
+  const data = await res.json();
+  const items = data?.collection?.items || [];
+
+  for (const entry of items) {
+    const meta = entry.data?.[0];
+    if (!meta || !meta.nasa_id) continue;
+    if (!titleMatchesQuery(meta.title, query)) continue;
+
+    // Step 2: fetch NASA asset manifest to get direct mobile-friendly MP4 stream
+    const assetRes = await fetch(
+      `https://images-api.nasa.gov/asset/${encodeURIComponent(meta.nasa_id)}`,
+      { signal }
+    );
+    if (!assetRes.ok) continue;
+    const assetData = await assetRes.json();
+    const files = (assetData?.collection?.items || []).map((x) => x.href).filter(Boolean);
+
+    const mp4Url =
+      files.find((f) => /~mobile\.mp4$/i.test(f)) ||
+      files.find((f) => /~small\.mp4$/i.test(f)) ||
+      files.find((f) => /~medium\.mp4$/i.test(f)) ||
+      files.find((f) => /\.mp4$/i.test(f) && !/~orig\.mp4$/i.test(f)) ||
+      files.find((f) => /\.mp4$/i.test(f));
+
+    if (!mp4Url) continue;
+    const poster = entry.links?.find((l) => l.rel === 'preview' && l.href)?.href || null;
+
+    return {
+      url: mp4Url.replace(/^http:\/\//i, 'https://'),
+      poster: poster ? poster.replace(/^http:\/\//i, 'https://') : null,
+      title: meta.title || `${query} — NASA Video`,
+      source: 'NASA Video Library',
+      pageUrl: `https://images.nasa.gov/details/${encodeURIComponent(meta.nasa_id)}`,
+    };
+  }
+  return null;
+}
+
+export async function fetchObjectMedia(type, item, signal) {
+  const key = `${type}:${item.id}`;
+  if (mediaCache.has(key)) {
+    return mediaCache.get(key);
+  }
+
+  const query = cleanSearchName(type, item);
+  // Skip NASA search for bare Bayer symbols like "ε UMi" or "δ Boo"
+  const isProperName = !/^[α-ωΑ-Ω]/.test(query);
+
+  const tasks = [
+    fetchWikiSummary(type, item, signal),
+    isProperName ? fetchNasaPhoto(query, signal) : Promise.resolve(null),
+    isProperName ? fetchNasaVideo(query, signal) : Promise.resolve(null),
+  ];
+
+  const [wikiRes, photoRes, videoRes] = await Promise.allSettled(tasks);
+
+  const wiki = wikiRes.status === 'fulfilled' ? wikiRes.value : null;
+  const nasaPhoto = photoRes.status === 'fulfilled' ? photoRes.value : null;
+  const nasaVideo = videoRes.status === 'fulfilled' ? videoRes.value : null;
+
+  const photo = nasaPhoto
+    ? { url: nasaPhoto.url, source: nasaPhoto.source, title: nasaPhoto.title, pageUrl: nasaPhoto.pageUrl }
+    : wiki?.thumbnail
+      ? { url: wiki.thumbnail, source: wiki.source, title: query, pageUrl: wiki.url }
+      : null;
+
+  const result = {
+    photo,
+    video: nasaVideo,
+    extract: wiki?.extract || null,
+    wikiUrl: wiki?.url || null,
+    links: getOrgLinks(type, item, wiki?.url || null),
+  };
+
+  // Cache only if not aborted
+  if (!signal?.aborted) {
+    mediaCache.set(key, result);
+  }
+  return result;
+}

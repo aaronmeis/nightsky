@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://upload.wikimedia.org https://images-assets.nasa.gov; media-src 'self' https://images-assets.nasa.gov; manifest-src 'self'; connect-src 'self' https://en.wikipedia.org https://images-api.nasa.gov; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <meta name="color-scheme" content="dark" />
   <meta name="theme-color" content="#060912" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -101,9 +101,27 @@
             </button>
           </div>
 
+          <div class="detail-media" id="detail-media">
+            <img id="detail-photo" src="./star-fallback.svg" alt="Star preview" loading="eager" referrerpolicy="no-referrer" />
+            <video id="detail-video" muted playsinline controls preload="metadata" hidden></video>
+            <div class="media-overlay">
+              <span class="media-badge" id="detail-media-badge">Generic star preview</span>
+              <div class="media-switch" id="media-switch" hidden>
+                <button class="media-tab is-active" id="btn-media-photo" type="button">Photo</button>
+                <button class="media-tab" id="btn-media-video" type="button">Video</button>
+              </div>
+            </div>
+          </div>
+
           <div class="detail-metrics" id="detail-metrics"></div>
           <p class="detail-body" id="detail-summary"></p>
+          <p class="detail-latest" id="detail-latest" hidden></p>
           <p class="detail-tip" id="detail-tip"></p>
+
+          <div class="org-section">
+            <span class="org-heading">Explore &amp; Verify</span>
+            <div class="org-links" id="detail-org-links"></div>
+          </div>
 
           <div class="sheet-actions">
             <button class="btn-primary" id="btn-detail-center" type="button">Point &amp; Highlight</button>
