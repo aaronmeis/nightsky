@@ -9,15 +9,19 @@ function cleanSearchName(type, item) {
     // Strip parenthetical hints like "Alcyone (Pleiades)" -> "Alcyone"
     return item.name.replace(/\s*\(.*?\)\s*/g, '').trim();
   }
+  if (type === 'messier') {
+    return item.short ? `${item.short} ${item.name.replace(item.short, '').trim()}` : item.name.trim();
+  }
   return item.name.trim();
 }
 
 export function getSkySurveyPhotoUrl(type, item) {
-  if (type === 'star' && typeof item.ra === 'number' && typeof item.dec === 'number') {
+  if ((type === 'star' || type === 'messier') && typeof item.ra === 'number' && typeof item.dec === 'number') {
     const raDeg = (item.ra * 15).toFixed(4);
     const decDeg = item.dec.toFixed(4);
+    const fov = type === 'messier' ? '1.2' : '0.6';
     return {
-      url: `https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FDSS2%2Fcolor&ra=${raDeg}&dec=${decDeg}&fov=0.6&width=640&height=360&projection=TAN&coordsys=icrs&format=jpg&stretch=sqrt`,
+      url: `https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FDSS2%2Fcolor&ra=${raDeg}&dec=${decDeg}&fov=${fov}&width=640&height=360&projection=TAN&coordsys=icrs&format=jpg&stretch=sqrt`,
       source: 'DSS2 Telescope Survey (CDS)',
       title: `${item.name} sky survey cutout`,
     };
@@ -28,16 +32,25 @@ export function getSkySurveyPhotoUrl(type, item) {
 export function getOrgLinks(type, item, wikiUrl = null) {
   const query = encodeURIComponent(cleanSearchName(type, item));
   const simbadIdent = encodeURIComponent(
-    type === 'star' ? (item.bayer || cleanSearchName(type, item)) : `${item.name} constellation`
+    type === 'star'
+      ? (item.bayer || cleanSearchName(type, item))
+      : type === 'messier'
+        ? (item.short || item.name)
+        : type === 'constellation'
+          ? `${item.name} constellation`
+          : item.name
   );
   const iauUrl =
     type === 'constellation'
       ? 'https://www.iau.org/public/themes/constellations/'
-      : 'https://www.iau.org/public/themes/naming_stars/';
+      : type === 'planet' || type === 'moon'
+        ? 'https://www.iau.org/public/themes/our_solar_system/'
+        : 'https://www.iau.org/public/themes/naming_stars/';
   const fallbackWiki =
     wikiUrl ||
     `https://en.wikipedia.org/wiki/${encodeURIComponent(
-      cleanSearchName(type, item).replace(/\s+/g, '_') + (type === 'constellation' ? '_(constellation)' : '')
+      (type === 'messier' ? item.name.replace(item.short, '').trim() : cleanSearchName(type, item)).replace(/\s+/g, '_') +
+        (type === 'constellation' ? '_(constellation)' : '')
     )}`;
 
   const links = [
@@ -46,15 +59,23 @@ export function getOrgLinks(type, item, wikiUrl = null) {
     { label: 'ESA / Hubble', url: `https://esahubble.org/search/?search_text=${query}`, title: 'Search ESA/Hubble' },
     { label: 'ESO Images', url: 'https://www.eso.org/public/images/', title: 'European Southern Observatory Image Archive' },
     { label: 'IAU', url: iauUrl, title: 'International Astronomical Union' },
-    { label: 'SIMBAD', url: `https://simbad.cds.unistra.fr/simbad/sim-id?Ident=${simbadIdent}`, title: 'SIMBAD Astronomical Database' },
     { label: 'Wikipedia', url: fallbackWiki, title: 'Read on Wikipedia' },
   ];
 
-  if (type === 'star' && typeof item.ra === 'number' && typeof item.dec === 'number') {
+  if (type === 'star' || type === 'messier' || type === 'constellation') {
+    links.splice(5, 0, {
+      label: 'SIMBAD',
+      url: `https://simbad.cds.unistra.fr/simbad/sim-id?Ident=${simbadIdent}`,
+      title: 'SIMBAD Astronomical Database',
+    });
+  }
+
+  if ((type === 'star' || type === 'messier') && typeof item.ra === 'number' && typeof item.dec === 'number') {
     const target = encodeURIComponent(`${(item.ra * 15).toFixed(4)} ${item.dec.toFixed(4)}`);
+    const fov = type === 'messier' ? '1.5' : '1.0';
     links.unshift({
       label: 'Aladin Sky',
-      url: `https://aladin.cds.unistra.fr/AladinLite/?target=${target}&fov=1.0`,
+      url: `https://aladin.cds.unistra.fr/AladinLite/?target=${target}&fov=${fov}`,
       title: 'Open exact coordinates in Aladin Lite interactive telescope viewer',
     });
   }
@@ -67,7 +88,13 @@ async function fetchWikiSummary(type, item, signal) {
   const candidates =
     type === 'constellation'
       ? [`${baseName}_(constellation)`, baseName]
-      : [baseName, `${baseName}_(star)`];
+      : type === 'planet'
+        ? [`${baseName}_(planet)`, baseName]
+        : type === 'moon'
+          ? ['Moon']
+          : type === 'messier'
+            ? [item.name.replace(item.short || '', '').trim().replace(/\s+/g, '_'), baseName]
+            : [baseName, `${baseName}_(star)`];
 
   for (const title of candidates) {
     try {

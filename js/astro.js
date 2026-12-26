@@ -177,3 +177,181 @@ export function milkyWayCurve(latDeg, lstDeg) {
   }
   return points;
 }
+
+// Low-precision lunar equatorial & horizontal position (~1° accuracy, great for sky dome plotting)
+export function moonPosition(date, latDeg, lonDeg) {
+  const d = julianDate(date) - 2451545.0;
+  const L = mod(218.316 + 13.176396 * d, 360) * DEG;
+  const M = mod(134.963 + 13.064993 * d, 360) * DEG;
+  const F = mod(93.272 + 13.229350 * d, 360) * DEG;
+
+  const lon = L + 6.289 * Math.sin(M) * DEG;
+  const lat = 5.128 * Math.sin(F) * DEG;
+  const e = (23.439 - 0.00000036 * d) * DEG;
+
+  const ra = mod(
+    Math.atan2(Math.sin(lon) * Math.cos(e) - Math.tan(lat) * Math.sin(e), Math.cos(lon)) * RAD,
+    360
+  ) / 15;
+  const dec = Math.asin(
+    Math.max(-1, Math.min(1, Math.sin(lat) * Math.cos(e) + Math.cos(lat) * Math.sin(e) * Math.sin(lon)))
+  ) * RAD;
+
+  const lst = lstDegrees(date, lonDeg);
+  const horiz = equatorialToHorizontal(ra, dec, latDeg, lst);
+  const phase = moonPhase(date);
+  return {
+    id: 'moon',
+    name: 'Moon',
+    subtitle: `${phase.name} · ${phase.illumination}% illuminated`,
+    color: '#eef2f7',
+    ra,
+    dec,
+    emoji: phase.emoji,
+    illumination: phase.illumination,
+    phaseName: phase.name,
+    ...horiz,
+  };
+}
+
+// Low-precision Keplerian planetary positions (J2000 elements + rates, ~0.5°–1° accuracy)
+// Returns positions for Mercury, Venus, Mars, Jupiter, and Saturn.
+const PLANET_ELEMENTS = [
+  {
+    id: 'mercury',
+    name: 'Mercury',
+    subtitle: 'Innermost rocky planet',
+    color: '#d4cfc7',
+    mag: -0.4,
+    N: [48.3313, 3.24587e-5],
+    i: [7.0047, 5.0e-8],
+    w: [29.1241, 1.01444e-5],
+    a: 0.387098,
+    e: [0.205635, 5.59e-10],
+    M: [168.6562, 4.0923344368],
+  },
+  {
+    id: 'venus',
+    name: 'Venus',
+    subtitle: 'Brightest planet ("Morning / Evening Star")',
+    color: '#fff2cc',
+    mag: -4.1,
+    N: [76.6799, 2.4659e-5],
+    i: [3.3946, 2.75e-8],
+    w: [54.891, 1.38374e-5],
+    a: 0.72333,
+    e: [0.006773, -1.302e-9],
+    M: [48.0052, 1.6021302244],
+  },
+  {
+    id: 'mars',
+    name: 'Mars',
+    subtitle: 'The Red Planet',
+    color: '#ff966b',
+    mag: 0.5,
+    N: [49.5574, 2.11081e-5],
+    i: [1.8497, -1.78e-8],
+    w: [286.5016, 2.92961e-5],
+    a: 1.523688,
+    e: [0.093405, 2.516e-9],
+    M: [18.6021, 0.5240207766],
+  },
+  {
+    id: 'jupiter',
+    name: 'Jupiter',
+    subtitle: 'Largest gas giant',
+    color: '#f5d7b0',
+    mag: -2.2,
+    N: [100.4542, 2.76854e-5],
+    i: [1.303, -1.557e-7],
+    w: [273.8777, 1.64505e-5],
+    a: 5.20256,
+    e: [0.048498, 4.469e-9],
+    M: [19.895, 0.0830853001],
+  },
+  {
+    id: 'saturn',
+    name: 'Saturn',
+    subtitle: 'Ringed gas giant',
+    color: '#f0dfae',
+    mag: 0.6,
+    N: [113.6634, 2.3898e-5],
+    i: [2.4886, -1.081e-7],
+    w: [339.3939, 2.97661e-5],
+    a: 9.55475,
+    e: [0.055546, -9.499e-9],
+    M: [316.967, 0.0334442282],
+  },
+];
+
+function helioEcliptic(el, d) {
+  const N = mod(el.N[0] + el.N[1] * d, 360) * DEG;
+  const i = (el.i[0] + el.i[1] * d) * DEG;
+  const w = mod(el.w[0] + el.w[1] * d, 360) * DEG;
+  const e = el.e[0] + el.e[1] * d;
+  const M = mod(el.M[0] + el.M[1] * d, 360) * DEG;
+
+  // Solve Kepler's equation (2 Newton-Raphson iterations)
+  let E = M + e * Math.sin(M) * (1 + e * Math.cos(M));
+  for (let k = 0; k < 3; k++) {
+    E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+  }
+
+  const xv = el.a * (Math.cos(E) - e);
+  const yv = el.a * (Math.sqrt(1 - e * e) * Math.sin(E));
+  const v = Math.atan2(yv, xv);
+  const r = Math.hypot(xv, yv);
+
+  const vw = v + w;
+  const x = r * (Math.cos(N) * Math.cos(vw) - Math.sin(N) * Math.sin(vw) * Math.cos(i));
+  const y = r * (Math.sin(N) * Math.cos(vw) + Math.cos(N) * Math.sin(vw) * Math.cos(i));
+  const z = r * (Math.sin(vw) * Math.sin(i));
+  return { x, y, z };
+}
+
+export function planetPositions(date, latDeg, lonDeg) {
+  // Paul Schlyter's low-precision epoch is 2000 Jan 0.0 (JD 2451543.5)
+  const d = julianDate(date) - 2451543.5;
+
+  // Earth's heliocentric position (inverse of Sun geocentric ecliptic)
+  const ws = mod(282.9404 + 4.70935e-5 * d, 360) * DEG;
+  const es = 0.016709 - 1.151e-9 * d;
+  const Ms = mod(356.047 + 0.9856002585 * d, 360) * DEG;
+  const Es = Ms + es * Math.sin(Ms) * (1 + es * Math.cos(Ms));
+  const xvs = Math.cos(Es) - es;
+  const yvs = Math.sqrt(1 - es * es) * Math.sin(Es);
+  const vs = Math.atan2(yvs, xvs);
+  const rs = Math.hypot(xvs, yvs);
+  const lonsun = vs + ws;
+  const xs = rs * Math.cos(lonsun);
+  const ys = rs * Math.sin(lonsun);
+
+  const ecl = (23.4393 - 3.563e-7 * d) * DEG;
+  const lst = lstDegrees(date, lonDeg);
+
+  return PLANET_ELEMENTS.map((el) => {
+    const p = helioEcliptic(el, d);
+    const xg = p.x + xs;
+    const yg = p.y + ys;
+    const zg = p.z;
+
+    const xeq = xg;
+    const yeq = yg * Math.cos(ecl) - zg * Math.sin(ecl);
+    const zeq = yg * Math.sin(ecl) + zg * Math.cos(ecl);
+
+    const ra = mod(Math.atan2(yeq, xeq) * RAD, 360) / 15;
+    const dec = Math.atan2(zeq, Math.hypot(xeq, yeq)) * RAD;
+    const horiz = equatorialToHorizontal(ra, dec, latDeg, lst);
+
+    return {
+      id: el.id,
+      name: el.name,
+      subtitle: el.subtitle,
+      color: el.color,
+      mag: el.mag,
+      ra,
+      dec,
+      ...horiz,
+    };
+  });
+}

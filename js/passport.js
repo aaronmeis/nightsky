@@ -240,6 +240,40 @@ function formatLightTimeCapsule(distanceNum) {
 }
 
 export function buildPassport(type, item, liveExtract = null) {
+  if (type === 'planet') {
+    return {
+      nameOrigin: `Named after the ancient Roman deity associated with ${item.name}’s speed, brightness, or hue.`,
+      discoveredBy: 'Tracked since antiquity by naked-eye astronomers worldwide (one of the five classical wandering stars).',
+      catalogDate: 'Antiquity · Solar System Planet',
+      distanceLy: 'Within our Solar System (light-minutes away)',
+      timeCapsule: 'Unlike stars, planets don’t twinkle much — look for a steady, glowing point along the ecliptic!',
+      quest: `Spot ${item.name} tonight and note whether it shines steadier than nearby twinkling stars.`,
+    };
+  }
+
+  if (type === 'moon') {
+    return {
+      nameOrigin: 'Old English "mōna" (Latin "Luna") — Earth’s sole natural satellite.',
+      discoveredBy: 'Observed since the dawn of humanity; craters first sketched through a telescope by Galileo (1609).',
+      catalogDate: 'Antiquity · Earth–Moon System',
+      distanceLy: '~238,900 miles (~1.28 light-seconds!)',
+      timeCapsule: 'Time capsule: moonlight hitting your eyes tonight left the Moon just 1.3 seconds ago!',
+      quest: 'Aim binoculars along the terminator line (light/shadow edge) to see towering craters cast crisp shadows.',
+    };
+  }
+
+  if (type === 'messier') {
+    const parsedDist = extractDistanceFromText(liveExtract);
+    return {
+      nameOrigin: `Cataloged as ${item.short} in Charles Messier’s famous list of deep-sky "non-comet" objects.`,
+      discoveredBy: 'Compiled by French comet hunter Charles Messier (and collaborators) so astronomers wouldn’t mistake them for comets.',
+      catalogDate: 'Messier Catalog (1774–1781)',
+      distanceLy: parsedDist?.label || 'Deep-sky object (hundreds to millions of light-years)',
+      timeCapsule: formatLightTimeCapsule(parsedDist?.num || null),
+      quest: item.tip || `Try spotting ${item.short} with binoculars from a dark spot away from streetlights!`,
+    };
+  }
+
   const curated = type === 'star' ? STAR_PASSPORTS[item.id] : CONSTELLATION_PASSPORTS[item.id];
   const parsedDist = extractDistanceFromText(liveExtract);
 

@@ -1,4 +1,4 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, PRESET_LOCATIONS } from './catalog.js';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js';
 import { fetchObjectMedia, getOrgLinks } from './media.js';
 import { buildPassport } from './passport.js';
 import {
@@ -9,6 +9,8 @@ import {
   sunAltitude,
   skyConditionLabel,
   moonPhase,
+  moonPosition,
+  planetPositions,
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
@@ -44,6 +46,8 @@ const defaultState = {
   showLines: true,
   showLabels: true,
   showStars: true,
+  showPlanets: true,
+  showMessier: true,
   showGrid: true,
   heading: 0, // degrees; 0 = facing North
   zoom: 1,
@@ -71,6 +75,8 @@ function loadSaved() {
       showLines: parsed.showLines ?? true,
       showLabels: parsed.showLabels ?? true,
       showStars: parsed.showStars ?? true,
+      showPlanets: parsed.showPlanets ?? true,
+      showMessier: parsed.showMessier ?? true,
       showGrid: parsed.showGrid ?? true,
     };
   } catch {
@@ -92,6 +98,8 @@ function persist() {
         showLines: state.showLines,
         showLabels: state.showLabels,
         showStars: state.showStars,
+        showPlanets: state.showPlanets,
+        showMessier: state.showMessier,
         showGrid: state.showGrid,
       })
     );
@@ -165,6 +173,8 @@ const els = {
   toggleLines: document.getElementById('toggle-lines'),
   toggleLabels: document.getElementById('toggle-labels'),
   toggleStars: document.getElementById('toggle-stars'),
+  togglePlanets: document.getElementById('toggle-planets'),
+  toggleMessier: document.getElementById('toggle-messier'),
   toggleGrid: document.getElementById('toggle-grid'),
   toggleRed: document.getElementById('toggle-red'),
 };
@@ -174,8 +184,13 @@ const ctx = els.canvas.getContext('2d');
 // Cached per-frame computed positions for hit-testing
 let latestStarPos = {};
 let latestConstPos = {};
+let latestMoonPos = null;
+let latestPlanets = [];
+let latestMessierPos = {};
 let latestScreenStars = [];
 let latestScreenConsts = [];
+let latestScreenPlanets = [];
+let latestScreenMessier = [];
 let width = 0;
 let height = 0;
 let dpr = 1;
@@ -385,6 +400,8 @@ function syncSettingsUI() {
   els.toggleLines.checked = state.showLines;
   els.toggleLabels.checked = state.showLabels;
   els.toggleStars.checked = state.showStars;
+  els.togglePlanets.checked = state.showPlanets;
+  els.toggleMessier.checked = state.showMessier;
   els.toggleGrid.checked = state.showGrid;
   els.toggleRed.checked = state.redMode;
   els.timeOffset.value = String(state.timeOffsetHours);
@@ -452,6 +469,15 @@ function updateSkyMath() {
     constPos[c.id] = constellationPosition(c, starPos);
   }
   latestConstPos = constPos;
+
+  latestMoonPos = moonPosition(date, state.lat, state.lon);
+  latestPlanets = planetPositions(date, state.lat, state.lon);
+
+  const messierPos = {};
+  for (const m of MESSIER_OBJECTS) {
+    messierPos[m.id] = equatorialToHorizontal(m.ra, m.dec, state.lat, lst);
+  }
+  latestMessierPos = messierPos;
 
   const sAlt = sunAltitude(date, state.lat, state.lon);
   const cond = skyConditionLabel(sAlt);
@@ -704,6 +730,102 @@ function drawSky(timestamp = 0) {
     }
   }
 
+  // Messier deep-sky objects
+  latestScreenMessier = [];
+  if (state.showMessier) {
+    for (const m of MESSIER_OBJECTS) {
+      const pos = latestMessierPos[m.id];
+      if (!pos || pos.alt < -2) continue;
+      const p = projectAltAz(pos.alt, pos.az, hNorm, cx, cy, radius, state.panX, state.panY);
+      const isSelected = state.selected?.type === 'messier' && state.selected.id === m.id;
+      const fade = Math.min(1, (pos.alt + 2) / 8);
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(Math.PI / 4);
+      const box = isSelected ? 7.5 : 4.5;
+      ctx.strokeStyle = red
+        ? `rgba(255, 110, 90, ${(isSelected ? 0.95 : 0.65) * fade})`
+        : `rgba(120, 225, 200, ${(isSelected ? 0.95 : 0.68) * fade})`;
+      ctx.lineWidth = isSelected ? 2 : 1.25;
+      ctx.strokeRect(-box / 2, -box / 2, box, box);
+      ctx.restore();
+
+      if (state.showLabels || isSelected || state.zoom >= 1.3) {
+        ctx.font = isSelected
+          ? '700 11.5px -apple-system, BlinkMacSystemFont, sans-serif'
+          : '500 9.5px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillStyle = red
+          ? `rgba(255, 125, 105, ${(isSelected ? 0.95 : 0.72) * fade})`
+          : `rgba(140, 232, 208, ${(isSelected ? 0.95 : 0.74) * fade})`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(m.short, p.x + 6, p.y);
+      }
+
+      latestScreenMessier.push({ id: m.id, x: p.x, y: p.y, alt: pos.alt });
+    }
+  }
+
+  // Planets & Moon
+  latestScreenPlanets = [];
+  if (state.showPlanets) {
+    const solarBodies = latestMoonPos ? [latestMoonPos, ...latestPlanets] : [...latestPlanets];
+    for (const body of solarBodies) {
+      if (body.alt < -2) continue;
+      const isMoon = body.id === 'moon';
+      const type = isMoon ? 'moon' : 'planet';
+      const p = projectAltAz(body.alt, body.az, hNorm, cx, cy, radius, state.panX, state.panY);
+      const isSelected = state.selected?.type === type && state.selected.id === body.id;
+      const fade = Math.min(1, (body.alt + 2) / 8);
+
+      const discR = isMoon ? 7.5 : body.id === 'venus' || body.id === 'jupiter' ? 5.2 : 4.2;
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, discR * 3.1);
+      if (red) {
+        g.addColorStop(0, `rgba(255, 105, 85, ${0.52 * fade})`);
+        g.addColorStop(1, 'rgba(255, 65, 45, 0)');
+      } else {
+        g.addColorStop(0, `rgba(255, 224, 155, ${0.46 * fade})`);
+        g.addColorStop(1, 'rgba(255, 200, 120, 0)');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, discR * 3.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = red ? `rgba(255, 128, 105, ${0.95 * fade})` : body.color;
+      ctx.globalAlpha = fade;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, discR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      if (body.id === 'saturn') {
+        ctx.strokeStyle = red ? `rgba(255, 125, 100, ${0.85 * fade})` : `rgba(240, 220, 165, ${0.85 * fade})`;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, discR * 1.9, discR * 0.6, -0.35, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (isSelected) {
+        ctx.strokeStyle = red ? 'rgba(255, 120, 100, 0.95)' : 'rgba(255, 218, 120, 0.95)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 16 * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.font = '700 11px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillStyle = red ? `rgba(255, 140, 118, ${0.92 * fade})` : `rgba(255, 226, 152, ${0.92 * fade})`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isMoon ? `${body.emoji} Moon` : body.name, p.x + discR + 5, p.y);
+
+      latestScreenPlanets.push({ type, id: body.id, x: p.x, y: p.y, alt: body.alt });
+    }
+  }
+
   // Pulsing reticle for selected star
   if (state.selected?.type === 'star') {
     const pos = latestStarPos[state.selected.id];
@@ -762,16 +884,32 @@ function animate(ts) {
   animFrameId = requestAnimationFrame(animate);
 }
 
+function getObjectPosition(type, id) {
+  if (type === 'constellation') return latestConstPos[id] || null;
+  if (type === 'star') return latestStarPos[id] || null;
+  if (type === 'moon') return latestMoonPos;
+  if (type === 'planet') return latestPlanets.find((p) => p.id === id) || null;
+  if (type === 'messier') return latestMessierPos[id] || null;
+  return null;
+}
+
+function getObjectName(type, id) {
+  if (type === 'constellation') return CONSTELLATIONS.find((c) => c.id === id)?.name;
+  if (type === 'star') return STAR_MAP[id]?.name;
+  if (type === 'moon') return 'Moon';
+  if (type === 'planet') return latestPlanets.find((p) => p.id === id)?.name;
+  if (type === 'messier') return MESSIER_OBJECTS.find((m) => m.id === id)?.name;
+  return null;
+}
+
 // Selection & Detail Sheet
 function selectObject(type, id, { center = false } = {}) {
   state.selected = { type, id };
   updateDetailSheet();
   els.detailSheet.hidden = false;
 
-  const pos = type === 'constellation' ? latestConstPos[id] : latestStarPos[id];
-  const name = type === 'constellation'
-    ? CONSTELLATIONS.find((c) => c.id === id)?.name
-    : STAR_MAP[id]?.name;
+  const pos = getObjectPosition(type, id);
+  const name = getObjectName(type, id);
 
   if (name) {
     const dir = pos ? `${compassDirection(pos.az)} · ${Math.round(pos.alt)}°` : '';
@@ -1030,7 +1168,7 @@ function updateDetailSheet() {
     els.detailTip.textContent = `Spotter tip: ${c.tip} Brightest: ${c.brightest}.`;
     els.targetBannerText.textContent = `${c.name} (${pos.direction} · ${Math.round(pos.alt)}°)`;
     loadDetailMedia('constellation', c);
-  } else {
+  } else if (type === 'star') {
     const s = STAR_MAP[id];
     const pos = latestStarPos[id];
     if (!s || !pos) return;
@@ -1053,6 +1191,47 @@ function updateDetailSheet() {
       : `Best seen when facing ${compassDirection(pos.az)} at about ${Math.max(0, Math.round(pos.alt))}° above the horizon.`;
     els.targetBannerText.textContent = `${s.name} (${compassDirection(pos.az)} · ${Math.round(pos.alt)}°)`;
     loadDetailMedia('star', s);
+  } else if (type === 'moon' || type === 'planet') {
+    const body = getObjectPosition(type, id);
+    if (!body) return;
+    const dir = compassDirection(body.az);
+    const visible = body.alt > 0;
+    els.detailTitle.textContent = type === 'moon' ? `${body.emoji} Moon` : body.name;
+    els.detailSubtitle.textContent = body.subtitle;
+    els.detailMetrics.replaceChildren(
+      makeMetricChip(visible ? 'Above horizon' : 'Below horizon', visible ? 'is-good' : 'is-low'),
+      makeMetricChip(`Alt ${Math.round(body.alt)}°`),
+      makeMetricChip(`${dir} (${Math.round(body.az)}°)`),
+      makeMetricChip(type === 'moon' ? `${body.illumination}% lit` : `Mag ${body.mag.toFixed(1)}`)
+    );
+    renderSightGuide(body.alt, body.az, dir);
+    els.detailSummary.textContent = type === 'moon'
+      ? `Currently in ${body.phaseName} (${body.illumination}% illuminated). Use the horizon visual above to locate it.`
+      : `${body.name} position calculated from built-in J2000 Keplerian orbital elements (~0.5°–1° accuracy).`;
+    els.detailTip.textContent = type === 'moon'
+      ? 'Bright moonlight washes out faint nebulae — great nights for craters, planets, and double stars!'
+      : `Look toward ${dir} about ${Math.max(0, Math.round(body.alt))}° above the horizon for a steady, non-twinkling light.`;
+    els.targetBannerText.textContent = `${body.name} (${dir} · ${Math.round(body.alt)}°)`;
+    loadDetailMedia(type, body);
+  } else if (type === 'messier') {
+    const m = MESSIER_OBJECTS.find((item) => item.id === id);
+    const pos = latestMessierPos[id];
+    if (!m || !pos) return;
+    const dir = compassDirection(pos.az);
+    const visible = pos.alt > 0;
+    els.detailTitle.textContent = m.name;
+    els.detailSubtitle.textContent = `${m.typeLabel} · Messier Catalog`;
+    els.detailMetrics.replaceChildren(
+      makeMetricChip(visible ? 'Above horizon' : 'Below horizon', visible ? 'is-good' : 'is-low'),
+      makeMetricChip(`Alt ${Math.round(pos.alt)}°`),
+      makeMetricChip(`${dir} (${Math.round(pos.az)}°)`),
+      makeMetricChip(`Mag ${m.mag.toFixed(1)}`)
+    );
+    renderSightGuide(pos.alt, pos.az, dir);
+    els.detailSummary.textContent = m.summary;
+    els.detailTip.textContent = `Spotter tip: ${m.tip}`;
+    els.targetBannerText.textContent = `${m.short} (${dir} · ${Math.round(pos.alt)}°)`;
+    loadDetailMedia('messier', m);
   }
 }
 
@@ -1083,7 +1262,53 @@ function renderLookup() {
   const filter = state.filter;
   const items = [];
 
-  if (filter !== 'stars') {
+  if (filter === 'planets' || filter === 'all' || filter === 'visible') {
+    const solarBodies = latestMoonPos ? [latestMoonPos, ...latestPlanets] : [...latestPlanets];
+    for (const body of solarBodies) {
+      const isMoon = body.id === 'moon';
+      const visible = body.alt > 0;
+      if (filter === 'visible' && !visible) continue;
+      if (q) {
+        const hay = `${body.name} ${body.subtitle} ${isMoon ? 'moon lunar phase' : 'planet solar system'}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      } else if (filter === 'all' && !isMoon) {
+        // Keep all 5 planets visible at the top/sorted naturally in All too
+      }
+      items.push({
+        type: isMoon ? 'moon' : 'planet',
+        id: body.id,
+        name: isMoon ? `${body.emoji} Moon` : body.name,
+        sub: isMoon ? `Moon · ${body.subtitle}` : `Planet · ${body.subtitle}`,
+        alt: body.alt,
+        az: body.az,
+        dir: compassDirection(body.az),
+        visible,
+      });
+    }
+  }
+
+  if (filter === 'messier' || (filter === 'all' && q.length > 0)) {
+    for (const m of MESSIER_OBJECTS) {
+      const pos = latestMessierPos[m.id];
+      if (!pos) continue;
+      if (q) {
+        const hay = `${m.name} ${m.short} ${m.typeLabel} ${m.summary} messier deep sky`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      items.push({
+        type: 'messier',
+        id: m.id,
+        name: m.name,
+        sub: `${m.typeLabel} · Mag ${m.mag.toFixed(1)}`,
+        alt: pos.alt,
+        az: pos.az,
+        dir: compassDirection(pos.az),
+        visible: pos.alt > 0,
+      });
+    }
+  }
+
+  if (filter !== 'stars' && filter !== 'planets' && filter !== 'messier') {
     for (const c of CONSTELLATIONS) {
       const pos = latestConstPos[c.id];
       if (!pos) continue;
@@ -1180,23 +1405,37 @@ function renderLookup() {
   }
 }
 
-// Live Compass (DeviceOrientationEvent)
+// Live Compass (DeviceOrientationEvent) with 2.5s watchdog fallback for flaky Android/desktop sensors
 let orientationHandler = null;
+let compassWatchdog = null;
+let compassGotReading = false;
+
+function stopCompass(message = null) {
+  state.compassActive = false;
+  clearTimeout(compassWatchdog);
+  compassWatchdog = null;
+  if (orientationHandler) {
+    window.removeEventListener('deviceorientation', orientationHandler, true);
+    window.removeEventListener('deviceorientationabsolute', orientationHandler, true);
+    orientationHandler = null;
+  }
+  els.btnCompass.setAttribute('aria-pressed', 'false');
+  if (message) {
+    els.gpsMessage.textContent = message;
+    els.hudHint.textContent = message;
+    els.hudHint.classList.remove('is-faded');
+    scheduleHintFade();
+  }
+}
+
 async function toggleCompass() {
   if (state.compassActive) {
-    state.compassActive = false;
-    if (orientationHandler) {
-      window.removeEventListener('deviceorientation', orientationHandler);
-      window.removeEventListener('deviceorientationabsolute', orientationHandler);
-    }
-    els.btnCompass.setAttribute('aria-pressed', 'false');
+    stopCompass();
     return;
   }
 
   if (!('DeviceOrientationEvent' in window)) {
-    els.gpsMessage.textContent = 'Live compass sensor not available on this device. Drag the sky map instead.';
-    els.hudHint.textContent = 'Compass unavailable — drag to rotate';
-    els.hudHint.classList.remove('is-faded');
+    stopCompass('Compass unavailable — drag to rotate manually.');
     return;
   }
 
@@ -1204,25 +1443,29 @@ async function toggleCompass() {
     try {
       const res = await DeviceOrientationEvent.requestPermission();
       if (res !== 'granted') {
-        els.hudHint.textContent = 'Compass permission denied';
-        els.hudHint.classList.remove('is-faded');
+        stopCompass('Compass permission denied — drag to rotate manually.');
         return;
       }
     } catch {
-      els.hudHint.textContent = 'Could not enable compass';
-      els.hudHint.classList.remove('is-faded');
+      stopCompass('Compass unavailable — drag to rotate manually.');
       return;
     }
   }
 
+  compassGotReading = false;
   orientationHandler = (e) => {
     let heading = null;
-    if (typeof e.webkitCompassHeading === 'number') {
+    if (typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading)) {
       heading = e.webkitCompassHeading;
-    } else if (typeof e.alpha === 'number') {
+    } else if (typeof e.alpha === 'number' && Number.isFinite(e.alpha)) {
       heading = mod(360 - e.alpha, 360);
     }
     if (heading === null) return;
+    if (!compassGotReading) {
+      compassGotReading = true;
+      clearTimeout(compassWatchdog);
+      compassWatchdog = null;
+    }
     const diff = mod(heading - state.heading + 540, 360) - 180;
     state.heading = mod(state.heading + diff * 0.25, 360);
     targetHeading = null;
@@ -1234,7 +1477,13 @@ async function toggleCompass() {
   els.btnCompass.setAttribute('aria-pressed', 'true');
   els.hudHint.textContent = 'Live compass active — point toward the sky';
   els.hudHint.classList.remove('is-faded');
-  scheduleHintFade();
+
+  // If no valid compass reading arrives within 2.5s, fall back clearly instead of failing silently
+  compassWatchdog = setTimeout(() => {
+    if (state.compassActive && !compassGotReading) {
+      stopCompass('Compass sensor not responding — drag to rotate manually.');
+    }
+  }, 2500);
 }
 
 function scheduleHintFade() {
@@ -1319,7 +1568,37 @@ els.canvas.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 function handleCanvasTap(x, y) {
-  // Prefer bright stars within 24px
+  // Prefer Moon & planets within 24px
+  let bestBody = null;
+  let bestBodyDist = 24;
+  for (const b of latestScreenPlanets) {
+    const d = Math.hypot(b.x - x, b.y - y);
+    if (d < bestBodyDist) {
+      bestBodyDist = d;
+      bestBody = b;
+    }
+  }
+  if (bestBody) {
+    selectObject(bestBody.type, bestBody.id);
+    return;
+  }
+
+  // Next Messier deep-sky objects within 22px
+  let bestMessier = null;
+  let bestMessierDist = 22;
+  for (const m of latestScreenMessier) {
+    const d = Math.hypot(m.x - x, m.y - y);
+    if (d < bestMessierDist) {
+      bestMessierDist = d;
+      bestMessier = m;
+    }
+  }
+  if (bestMessier) {
+    selectObject('messier', bestMessier.id);
+    return;
+  }
+
+  // Bright stars within 24px
   let bestStar = null;
   let bestStarDist = 24;
   for (const s of latestScreenStars) {
@@ -1484,11 +1763,67 @@ els.btnTimeNow.addEventListener('click', () => {
 els.toggleLines.addEventListener('change', (e) => { state.showLines = e.target.checked; persist(); });
 els.toggleLabels.addEventListener('change', (e) => { state.showLabels = e.target.checked; persist(); });
 els.toggleStars.addEventListener('change', (e) => { state.showStars = e.target.checked; persist(); });
+els.togglePlanets.addEventListener('change', (e) => { state.showPlanets = e.target.checked; persist(); });
+els.toggleMessier.addEventListener('change', (e) => { state.showMessier = e.target.checked; persist(); });
 els.toggleGrid.addEventListener('change', (e) => { state.showGrid = e.target.checked; persist(); });
 els.toggleRed.addEventListener('change', (e) => {
   state.redMode = e.target.checked;
   applyTheme();
   persist();
+});
+
+// Keyboard accessibility for sky dome & Escape handling
+els.canvas.addEventListener('keydown', (e) => {
+  const stepPan = 18;
+  const maxPan = Math.min(width, height) * 0.32 * state.zoom;
+  switch (e.key) {
+    case 'ArrowLeft':
+      targetHeading = null;
+      state.heading = mod(state.heading - 10, 360);
+      e.preventDefault();
+      break;
+    case 'ArrowRight':
+      targetHeading = null;
+      state.heading = mod(state.heading + 10, 360);
+      e.preventDefault();
+      break;
+    case 'ArrowUp':
+      state.panY = Math.max(-maxPan, Math.min(maxPan, state.panY + stepPan));
+      e.preventDefault();
+      break;
+    case 'ArrowDown':
+      state.panY = Math.max(-maxPan, Math.min(maxPan, state.panY - stepPan));
+      e.preventDefault();
+      break;
+    case '+':
+    case '=':
+      state.zoom = Math.min(2.8, state.zoom * 1.15);
+      e.preventDefault();
+      break;
+    case '-':
+    case '_':
+      state.zoom = Math.max(0.8, state.zoom / 1.15);
+      e.preventDefault();
+      break;
+    case '0':
+    case 'r':
+    case 'R':
+      targetHeading = 0;
+      state.panX = 0;
+      state.panY = 0;
+      state.zoom = 1;
+      e.preventDefault();
+      break;
+    default:
+      break;
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !els.detailSheet.hidden) {
+    stopDetailVideo();
+    els.detailSheet.hidden = true;
+  }
 });
 
 window.addEventListener('resize', resizeCanvas);

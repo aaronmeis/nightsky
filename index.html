@@ -23,7 +23,7 @@
         <div class="brand-title">NightSky</div>
         <div class="status-pill" id="sky-status" aria-live="polite">
           <span class="status-dot" id="status-dot"></span>
-          <span id="status-text">Calculating sky…</span>
+          <span id="status-text">Sky Map</span>
         </div>
       </div>
 
@@ -46,7 +46,7 @@
     <main class="stage">
       <!-- View 1: Interactive Sky Dome -->
       <section class="view view-sky is-active" id="view-sky" aria-label="Interactive Sky Map">
-        <canvas id="sky-canvas"></canvas>
+        <canvas id="sky-canvas" tabindex="0" role="application" aria-label="Interactive sky map. Use left and right arrow keys to rotate heading, up and down arrows to tilt, plus and minus to zoom, 0 to reset, and Escape to close details."></canvas>
 
         <!-- Compact Heading & Time Overlay -->
         <div class="hud-readout" aria-live="off">
@@ -168,6 +168,8 @@
           <div class="filter-row" role="tablist" aria-label="Filter sky objects">
             <button class="filter-chip is-active" type="button" data-filter="all" role="tab" aria-selected="true">All</button>
             <button class="filter-chip" type="button" data-filter="visible" role="tab" aria-selected="false">Visible Now</button>
+            <button class="filter-chip" type="button" data-filter="planets" role="tab" aria-selected="false">Planets &amp; Moon</button>
+            <button class="filter-chip" type="button" data-filter="messier" role="tab" aria-selected="false">Deep Sky</button>
             <button class="filter-chip" type="button" data-filter="Northern" role="tab" aria-selected="false">North</button>
             <button class="filter-chip" type="button" data-filter="Southern" role="tab" aria-selected="false">South</button>
             <button class="filter-chip" type="button" data-filter="stars" role="tab" aria-selected="false">Stars</button>
@@ -243,6 +245,14 @@
               <label class="toggle-row">
                 <span>Bright star names</span>
                 <input type="checkbox" id="toggle-stars" checked />
+              </label>
+              <label class="toggle-row">
+                <span>Planets &amp; Moon</span>
+                <input type="checkbox" id="toggle-planets" checked />
+              </label>
+              <label class="toggle-row">
+                <span>Deep-sky (Messier)</span>
+                <input type="checkbox" id="toggle-messier" checked />
               </label>
               <label class="toggle-row">
                 <span>Altitude / compass grid</span>
