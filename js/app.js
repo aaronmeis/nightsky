@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js';
-import { BRIGHT_STARS } from './bright-stars.js';
-import { fetchObjectMedia, getOrgLinks } from './media.js';
-import { buildPassport } from './passport.js';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=2';
+import { BRIGHT_STARS } from './bright-stars.js?v=2';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=2';
+import { buildPassport } from './passport.js?v=2';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js';
+} from './astro.js?v=2';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
