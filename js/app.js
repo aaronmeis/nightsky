@@ -223,7 +223,7 @@ function syncSettingsUI() {
 }
 
 function renderPresets() {
-  els.presetLocations.innerHTML = '';
+  els.presetLocations.replaceChildren();
   for (const loc of PRESET_LOCATIONS) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -610,6 +610,13 @@ function clearSelection() {
   els.targetBanner.hidden = true;
 }
 
+function makeMetricChip(text, extraClass = '') {
+  const span = document.createElement('span');
+  span.className = extraClass ? `metric-chip ${extraClass}` : 'metric-chip';
+  span.textContent = text;
+  return span;
+}
+
 function updateDetailSheet() {
   if (!state.selected) return;
   const { type, id } = state.selected;
@@ -621,12 +628,12 @@ function updateDetailSheet() {
     els.detailTitle.textContent = c.name;
     els.detailSubtitle.textContent = `${c.subtitle} · ${c.abbr} · Best in ${c.bestSeason}`;
     const visible = pos.isVisible;
-    els.detailMetrics.innerHTML = `
-      <span class="metric-chip ${visible ? 'is-good' : 'is-low'}">${visible ? 'Visible now' : 'Below horizon'}</span>
-      <span class="metric-chip">Alt ${Math.round(pos.alt)}°</span>
-      <span class="metric-chip">${pos.direction} (${Math.round(pos.az)}°)</span>
-      <span class="metric-chip">${c.hemisphere}</span>
-    `;
+    els.detailMetrics.replaceChildren(
+      makeMetricChip(visible ? 'Visible now' : 'Below horizon', visible ? 'is-good' : 'is-low'),
+      makeMetricChip(`Alt ${Math.round(pos.alt)}°`),
+      makeMetricChip(`${pos.direction} (${Math.round(pos.az)}°)`),
+      makeMetricChip(c.hemisphere)
+    );
     els.detailSummary.textContent = c.summary;
     els.detailTip.textContent = `Spotter tip: ${c.tip} Brightest: ${c.brightest}.`;
     els.targetBannerText.textContent = `${c.name} (${pos.direction} · ${Math.round(pos.alt)}°)`;
@@ -638,12 +645,12 @@ function updateDetailSheet() {
     els.detailTitle.textContent = s.name;
     els.detailSubtitle.textContent = `${s.bayer}${parent ? ` · ${parent.name}` : ''}`;
     const visible = pos.alt > 0;
-    els.detailMetrics.innerHTML = `
-      <span class="metric-chip ${visible ? 'is-good' : 'is-low'}">${visible ? 'Above horizon' : 'Below horizon'}</span>
-      <span class="metric-chip">Alt ${Math.round(pos.alt)}°</span>
-      <span class="metric-chip">${compassDirection(pos.az)} (${Math.round(pos.az)}°)</span>
-      <span class="metric-chip">Mag ${s.mag.toFixed(2)}</span>
-    `;
+    els.detailMetrics.replaceChildren(
+      makeMetricChip(visible ? 'Above horizon' : 'Below horizon', visible ? 'is-good' : 'is-low'),
+      makeMetricChip(`Alt ${Math.round(pos.alt)}°`),
+      makeMetricChip(`${compassDirection(pos.az)} (${Math.round(pos.az)}°)`),
+      makeMetricChip(`Mag ${s.mag.toFixed(2)}`)
+    );
     els.detailSummary.textContent = parent
       ? `${s.name} is a landmark star inside ${parent.name} (${parent.subtitle}). Lower magnitude numbers indicate brighter stars.`
       : `${s.name} is one of the brightest reference stars in the night sky. Lower magnitude numbers indicate brighter stars.`;
@@ -734,7 +741,7 @@ function renderLookup() {
 
   const visCount = items.filter((i) => i.visible).length;
   els.lookupCount.textContent = `${items.length} found · ${visCount} currently above horizon`;
-  els.lookupList.innerHTML = '';
+  els.lookupList.replaceChildren();
 
   if (items.length === 0) {
     const empty = document.createElement('p');
@@ -748,16 +755,28 @@ function renderLookup() {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'result-card';
-    card.innerHTML = `
-      <div class="result-main">
-        <span class="result-name">${item.name}</span>
-        <span class="result-sub">${item.sub}</span>
-      </div>
-      <div class="result-status">
-        <span class="badge ${item.visible ? 'badge-visible' : ''}">${item.visible ? 'Visible' : 'Below'}</span>
-        <span class="bearing-text">${item.dir} · ${Math.round(item.alt)}°</span>
-      </div>
-    `;
+
+    const main = document.createElement('div');
+    main.className = 'result-main';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'result-name';
+    nameEl.textContent = item.name;
+    const subEl = document.createElement('span');
+    subEl.className = 'result-sub';
+    subEl.textContent = item.sub;
+    main.append(nameEl, subEl);
+
+    const status = document.createElement('div');
+    status.className = 'result-status';
+    const badge = document.createElement('span');
+    badge.className = item.visible ? 'badge badge-visible' : 'badge';
+    badge.textContent = item.visible ? 'Visible' : 'Below';
+    const bearing = document.createElement('span');
+    bearing.className = 'bearing-text';
+    bearing.textContent = `${item.dir} · ${Math.round(item.alt)}°`;
+    status.append(badge, bearing);
+
+    card.append(main, status);
     card.addEventListener('click', () => {
       switchTab('sky');
       selectObject(item.type, item.id, { center: true });
