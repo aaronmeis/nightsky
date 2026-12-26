@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=6';
-import { BRIGHT_STARS } from './bright-stars.js?v=6';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=6';
-import { buildPassport } from './passport.js?v=6';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=8';
+import { BRIGHT_STARS } from './bright-stars.js?v=8';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=8';
+import { buildPassport } from './passport.js?v=8';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=6';
+} from './astro.js?v=8';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -91,6 +91,10 @@ function loadSaved() {
       showPlanets: parsed.showPlanets ?? true,
       showMessier: parsed.showMessier ?? true,
       showGrid: parsed.showGrid ?? true,
+      selected:
+        parsed.selected && typeof parsed.selected.type === 'string' && typeof parsed.selected.id === 'string'
+          ? { type: parsed.selected.type, id: parsed.selected.id }
+          : null,
     };
   } catch {
     return {};
@@ -114,6 +118,7 @@ function persist() {
         showPlanets: state.showPlanets,
         showMessier: state.showMessier,
         showGrid: state.showGrid,
+        selected: state.selected,
       })
     );
   } catch {
@@ -140,6 +145,7 @@ const els = {
   btnHelpClose: document.getElementById('btn-help-close'),
   btnHelpDone: document.getElementById('btn-help-done'),
   targetBanner: document.getElementById('target-banner'),
+  btnTargetReopen: document.getElementById('btn-target-reopen'),
   targetBannerText: document.getElementById('target-banner-text'),
   btnClearTarget: document.getElementById('btn-clear-target'),
   detailSheet: document.getElementById('detail-sheet'),
@@ -721,7 +727,7 @@ function renderLogbook() {
   filtered.forEach((entry, idx) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'log-entry';
+    btn.className = isSelected(entry.type, entry.id) ? 'log-entry is-selected' : 'log-entry';
 
     const rank = document.createElement('span');
     rank.className = 'log-rank-num';
@@ -1170,21 +1176,36 @@ function getObjectName(type, id) {
   return null;
 }
 
+function isSelected(type, id) {
+  return state.selected?.type === type && state.selected?.id === id;
+}
+
+function syncTargetBanner() {
+  if (!state.selected) {
+    els.targetBanner.hidden = true;
+    return;
+  }
+  const { type, id } = state.selected;
+  const pos = getObjectPosition(type, id);
+  const name = getObjectName(type, id);
+  if (!name) {
+    els.targetBanner.hidden = true;
+    return;
+  }
+  const dir = pos ? `${compassDirection(pos.az)} · ${Math.round(pos.alt)}°` : '';
+  els.targetBannerText.textContent = dir ? `${name} (${dir})` : name;
+  els.targetBanner.hidden = false;
+}
+
 // Selection & Detail Sheet
 function selectObject(type, id, { center = false } = {}) {
   state.selected = { type, id };
+  persist();
   updateDetailSheet();
   els.detailSheet.hidden = false;
+  syncTargetBanner();
 
   const pos = getObjectPosition(type, id);
-  const name = getObjectName(type, id);
-
-  if (name) {
-    const dir = pos ? `${compassDirection(pos.az)} · ${Math.round(pos.alt)}°` : '';
-    els.targetBannerText.textContent = dir ? `${name} (${dir})` : name;
-    els.targetBanner.hidden = false;
-  }
-
   if (center && pos) {
     targetHeading = mod(pos.az, 360);
     state.panX = 0;
@@ -1195,12 +1216,15 @@ function selectObject(type, id, { center = false } = {}) {
 
 function clearSelection() {
   state.selected = null;
+  persist();
   lastMediaKey = null;
   if (mediaAbort) mediaAbort.abort();
   stopMediaRotation();
   stopDetailVideo();
   els.detailSheet.hidden = true;
   els.targetBanner.hidden = true;
+  if (state.activeTab === 'lookup') renderLookup();
+  if (state.activeTab === 'logbook') renderLogbook();
 }
 
 function svgEl(tag, attrs = {}, text = null) {
@@ -1636,7 +1660,7 @@ function renderBestTargets() {
   for (const item of picks) {
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = 'best-card';
+    card.className = isSelected(item.type, item.id) ? 'best-card is-selected' : 'best-card';
 
     const kind = document.createElement('span');
     kind.className = 'best-card-kind';
@@ -1782,7 +1806,7 @@ function renderLookup() {
   for (const item of items) {
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = 'result-card';
+    card.className = isSelected(item.type, item.id) ? 'result-card is-selected' : 'result-card';
 
     const main = document.createElement('div');
     main.className = 'result-main';
@@ -2036,7 +2060,13 @@ function handleCanvasTap(x, y) {
     return;
   }
 
-  clearSelection();
+  // Keep the selected target highlighted when tapping empty sky;
+  // users can explicitly clear it with the "Clear" button.
+  if (!els.detailSheet.hidden) {
+    stopMediaRotation();
+    stopDetailVideo();
+    els.detailSheet.hidden = true;
+  }
 }
 
 // Wire controls
@@ -2067,6 +2097,10 @@ els.btnResetView.addEventListener('click', () => {
   state.zoom = 1;
 });
 
+els.btnTargetReopen.addEventListener('click', () => {
+  if (!state.selected) return;
+  selectObject(state.selected.type, state.selected.id, { center: false });
+});
 els.btnClearTarget.addEventListener('click', clearSelection);
 els.btnCloseDetail.addEventListener('click', () => {
   stopMediaRotation();
@@ -2301,6 +2335,7 @@ els.inputDatetime.value = toDatetimeLocalValue(new Date());
 syncSettingsUI();
 resizeCanvas();
 updateSkyMath();
+syncTargetBanner();
 renderLookup();
 scheduleHintFade();
 

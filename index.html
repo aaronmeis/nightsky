@@ -14,7 +14,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./css/styles.css?v=7" />
+  <link rel="stylesheet" href="./css/styles.css?v=8" />
 </head>
 <body>
   <div class="app-shell">
@@ -81,9 +81,11 @@
           </button>
         </div>
 
-        <!-- Active Target Banner -->
+        <!-- Active Target Banner (tap name to reopen details) -->
         <div class="target-banner" id="target-banner" hidden>
-          <span id="target-banner-text">Tracking Orion</span>
+          <button class="target-banner-btn" id="btn-target-reopen" type="button" title="Reopen details">
+            <span id="target-banner-text">Tracking Orion</span>
+          </button>
           <button class="chip-clear" id="btn-clear-target" type="button" aria-label="Clear target">Clear</button>
         </div>
 
@@ -459,6 +461,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=6"></script>
+  <script type="module" src="./js/app.js?v=8"></script>
 </body>
 </html>

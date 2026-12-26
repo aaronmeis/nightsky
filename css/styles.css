@@ -234,6 +234,18 @@ select:focus-visible {
 .filter-chip:active,
 .preset-btn:active,
 .nav-tab:active,
+.result-card.is-selected,
+.best-card.is-selected,
+.log-entry.is-selected {
+  border-color: var(--accent);
+  background: linear-gradient(
+    145deg,
+    color-mix(in oklch, var(--accent) 22%, var(--bg-elev)) 0%,
+    color-mix(in oklch, var(--accent) 10%, var(--bg-elev)) 100%
+  );
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent);
+}
+
 .result-card:active {
   transform: scale(0.96);
 }
@@ -537,6 +549,20 @@ select:focus-visible {
 
 .target-banner[hidden] {
   display: none;
+}
+
+.target-banner-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.target-banner-btn:active {
+  opacity: 0.78;
 }
 
 .chip-clear {
