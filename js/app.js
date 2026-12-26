@@ -1,8 +1,8 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=15';
-import { BRIGHT_STARS } from './bright-stars.js?v=15';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=15';
-import { buildPassport } from './passport.js?v=15';
-import { startSpatialTrack, stopSpatialTrack } from './space-audio.js?v=15';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=17';
+import { BRIGHT_STARS } from './bright-stars.js?v=17';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=17';
+import { buildPassport } from './passport.js?v=17';
+import { startSpatialTrack, stopSpatialTrack } from './space-audio.js?v=17';
 import {
   mod,
   lstDegrees,
@@ -16,7 +16,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=15';
+} from './astro.js?v=17';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -262,10 +262,27 @@ let mediaRotateTimer = null;
 let activeMediaMode = 'photo';
 let lastMediaKey = null;
 
-// Randomized voice narration (Web Speech API — zero keys, works offline on phones & desktop)
+// Hosted ElevenLabs MP3 narrations (lazy-loaded on click, paired with Web Audio spatial track)
+const HOSTED_AUDIO_MAP = {
+  'constellation:orion': { file: './audio/2026-12-26-constellation-orion.mp3', voiceLabel: 'Miles (ElevenLabs)' },
+  'constellation:ursa_major': { file: './audio/2026-12-26-constellation-ursa-major.mp3', voiceLabel: 'Hayden (ElevenLabs)' },
+  'constellation:cassiopeia': { file: './audio/2026-12-26-constellation-cassiopeia.mp3', voiceLabel: 'Iva (ElevenLabs)' },
+  'constellation:cygnus': { file: './audio/2026-12-26-constellation-cygnus.mp3', voiceLabel: 'Jan (ElevenLabs)' },
+  'constellation:scorpius': { file: './audio/2026-12-26-constellation-scorpius.mp3', voiceLabel: 'Michael C. Vincent (ElevenLabs)' },
+  'star:cma_alp': { file: './audio/2026-12-26-star-cma-alp.mp3', voiceLabel: 'Ananya (ElevenLabs)' },
+  'star:ori_alp': { file: './audio/2026-12-26-star-ori-alp.mp3', voiceLabel: 'Boone (ElevenLabs)' },
+  'star:umi_alp': { file: './audio/2026-12-26-star-umi-alp.mp3', voiceLabel: 'Bill Oxley (ElevenLabs)' },
+  'planet:venus': { file: './audio/2026-12-26-planet-venus.mp3', voiceLabel: 'Blondie (ElevenLabs)' },
+  'planet:jupiter': { file: './audio/2026-12-26-planet-jupiter.mp3', voiceLabel: 'NEXUS Architect (ElevenLabs)' },
+  'moon:moon': { file: './audio/2026-12-26-moon-moon.mp3', voiceLabel: 'Jackie (ElevenLabs)' },
+  'messier:m31': { file: './audio/2026-12-26-messier-m31.mp3', voiceLabel: 'Ethan (ElevenLabs)' },
+};
+
+// Randomized voice narration (ElevenLabs MP3s for flagship objects + Web Speech fallback)
 const objectVoiceMap = new Map();
 let isSpeaking = false;
 let currentUtter = null;
+let currentAudio = null;
 
 function getAvailableEnglishVoices() {
   if (!('speechSynthesis' in window)) return [];
@@ -290,6 +307,15 @@ function pickRandomVoiceForObject(key) {
 function stopNarration(statusMessage = null) {
   isSpeaking = false;
   currentUtter = null;
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.currentTime = 0;
+    } catch {
+      // Ignore audio pause errors
+    }
+    currentAudio = null;
+  }
   stopSpatialTrack();
   if ('speechSynthesis' in window) {
     try {
@@ -301,7 +327,8 @@ function stopNarration(statusMessage = null) {
     }
   }
   els.btnDetailAudio.setAttribute('aria-pressed', 'false');
-  els.btnDetailAudio.textContent = '🔊 Listen';
+  els.btnDetailAudio.setAttribute('aria-label', 'Listen with voice and space soundtrack');
+  els.btnDetailAudio.title = 'Listen';
   if (statusMessage) {
     els.detailAudioStatus.textContent = statusMessage;
     els.detailAudioStatus.hidden = false;
@@ -327,27 +354,22 @@ function buildNarrationScript() {
   return [name, sub, skyLine, summary, quest].filter(Boolean).join('. ');
 }
 
-function toggleNarration() {
-  if (isSpeaking) {
-    stopNarration();
-    return;
-  }
+function speakWithWebSpeech(key, trackName) {
   if (!('speechSynthesis' in window)) {
-    els.detailAudioStatus.textContent = 'Audio narration is not supported in this browser.';
+    els.detailAudioStatus.textContent = trackName
+      ? `Track: ${trackName} (voice unavailable in this browser)`
+      : 'Audio narration is not supported in this browser.';
     els.detailAudioStatus.hidden = false;
     return;
   }
   const script = buildNarrationScript();
   if (!script) return;
 
-  stopNarration();
   const utter = new SpeechSynthesisUtterance(script);
   currentUtter = utter;
-  const key = state.selected ? `${state.selected.type}:${state.selected.id}` : 'default';
   const voice = pickRandomVoiceForObject(key);
   if (voice) utter.voice = voice;
 
-  // Deterministic-per-object slight pitch/rate variation so every pop-up sounds distinct
   utter.rate = 0.94 + Math.random() * 0.14;
   utter.pitch = 0.92 + Math.random() * 0.18;
 
@@ -363,14 +385,54 @@ function toggleNarration() {
     stopNarration(reason);
   };
 
-  isSpeaking = true;
-  els.btnDetailAudio.setAttribute('aria-pressed', 'true');
-  els.btnDetailAudio.textContent = '⏹ Stop';
-  const trackName = startSpatialTrack(key);
   const voicePart = voice ? `Voice: ${voice.name}` : 'Speaking';
   els.detailAudioStatus.textContent = trackName ? `${voicePart} · Track: ${trackName}` : voicePart;
   els.detailAudioStatus.hidden = false;
   window.speechSynthesis.speak(utter);
+}
+
+function toggleNarration() {
+  if (isSpeaking) {
+    stopNarration();
+    return;
+  }
+
+  stopNarration();
+  const key = state.selected ? `${state.selected.type}:${state.selected.id}` : 'default';
+  const trackName = startSpatialTrack(key);
+  isSpeaking = true;
+  els.btnDetailAudio.setAttribute('aria-pressed', 'true');
+  els.btnDetailAudio.setAttribute('aria-label', 'Stop narration');
+  els.btnDetailAudio.title = 'Stop';
+  const hosted = HOSTED_AUDIO_MAP[key];
+  if (hosted) {
+    const audio = new Audio(hosted.file);
+    audio.preload = 'none';
+    audio.volume = 0.95;
+    currentAudio = audio;
+    els.detailAudioStatus.textContent = trackName
+      ? `${hosted.voiceLabel} · Track: ${trackName}`
+      : hosted.voiceLabel;
+    els.detailAudioStatus.hidden = false;
+
+    audio.addEventListener('ended', () => {
+      if (currentAudio !== audio) return;
+      stopNarration();
+    });
+    audio.addEventListener('error', () => {
+      if (currentAudio !== audio) return;
+      currentAudio = null;
+      speakWithWebSpeech(key, trackName);
+    });
+    audio.play().catch(() => {
+      if (currentAudio !== audio) return;
+      currentAudio = null;
+      speakWithWebSpeech(key, trackName);
+    });
+    return;
+  }
+
+  speakWithWebSpeech(key, trackName);
 }
 
 function stopMediaRotation() {

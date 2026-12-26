@@ -1020,6 +1020,13 @@ select:focus-visible {
   gap: 0.75rem;
 }
 
+.sheet-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: none;
+}
+
 .sheet-title {
   font-size: var(--step-2);
   font-weight: 700;
@@ -1072,24 +1079,19 @@ select:focus-visible {
 }
 
 .sheet-actions {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  display: flex;
   gap: 0.45rem;
   margin-block-start: 0.15rem;
 }
 
 .sheet-actions > #btn-detail-found {
-  grid-column: span 3;
-}
-
-.sheet-actions > #btn-detail-audio {
-  grid-column: span 3;
+  flex: 1.2;
 }
 
 .sheet-actions > #btn-detail-center,
 .sheet-actions > #btn-detail-compare,
 .sheet-actions > #btn-detail-clear {
-  grid-column: span 2;
+  flex: 1;
   padding-inline: 0.5rem;
   white-space: nowrap;
 }
