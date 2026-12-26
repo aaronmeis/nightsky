@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=3';
-import { BRIGHT_STARS } from './bright-stars.js?v=3';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=3';
-import { buildPassport } from './passport.js?v=3';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=4';
+import { BRIGHT_STARS } from './bright-stars.js?v=4';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=4';
+import { buildPassport } from './passport.js?v=4';
 import {
   mod,
   lstDegrees,
@@ -15,9 +15,10 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=3';
+} from './astro.js?v=4';
 
 const STORAGE_KEY = 'nightsky_state_v1';
+const LOGBOOK_KEY = 'nightsky_spotted_v1';
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const defaultState = {
@@ -39,10 +40,40 @@ const defaultState = {
   fixedTimeIso: null,
   activeTab: 'sky',
   filter: 'all',
+  logFilter: 'all',
   searchQuery: '',
-  selected: null, // { type: 'constellation' | 'star', id: string }
+  selected: null, // { type: 'constellation' | 'star' | 'planet' | 'moon' | 'messier', id: string }
   compassActive: false,
 };
+
+function loadLogbook() {
+  try {
+    const raw = localStorage.getItem(LOGBOOK_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+let spottedLog = loadLogbook();
+
+function saveLogbook() {
+  try {
+    localStorage.setItem(LOGBOOK_KEY, JSON.stringify(spottedLog));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function spottedKey(type, id) {
+  return `${type}:${id}`;
+}
+
+function isSpotted(type, id) {
+  return Boolean(spottedLog[spottedKey(type, id)]);
+}
 
 function loadSaved() {
   try {
@@ -130,11 +161,24 @@ const els = {
   btnMediaVideo: document.getElementById('btn-media-video'),
   detailOrgLinks: document.getElementById('detail-org-links'),
   btnCloseDetail: document.getElementById('btn-close-detail'),
+  btnDetailFound: document.getElementById('btn-detail-found'),
   btnDetailCenter: document.getElementById('btn-detail-center'),
   btnDetailClear: document.getElementById('btn-detail-clear'),
+  detailSpottedStamp: document.getElementById('detail-spotted-stamp'),
   viewSky: document.getElementById('view-sky'),
   viewLookup: document.getElementById('view-lookup'),
+  viewLogbook: document.getElementById('view-logbook'),
   viewSettings: document.getElementById('view-settings'),
+  navLogBadge: document.getElementById('nav-log-badge'),
+  logFilterChips: Array.from(document.querySelectorAll('.log-filter-chip')),
+  btnLogReset: document.getElementById('btn-log-reset'),
+  logRankTitle: document.getElementById('log-rank-title'),
+  logTotalCount: document.getElementById('log-total-count'),
+  logRankFill: document.getElementById('log-rank-fill'),
+  logRankNext: document.getElementById('log-rank-next'),
+  logStatsGrid: document.getElementById('log-stats-grid'),
+  logListCount: document.getElementById('log-list-count'),
+  logList: document.getElementById('log-list'),
   navTabs: Array.from(document.querySelectorAll('.nav-tab')),
   searchInput: document.getElementById('search-input'),
   filterChips: Array.from(document.querySelectorAll('.filter-chip')),
@@ -476,6 +520,180 @@ function updateSkyMath() {
   if (state.selected) {
     updateDetailSheet();
   }
+  syncLogBadge();
+}
+
+const RANK_TIERS = [
+  { min: 0, title: 'First Glance', next: 1 },
+  { min: 1, title: 'Backyard Spotter', next: 5 },
+  { min: 5, title: 'Horizon Scout', next: 12 },
+  { min: 12, title: 'Constellation Ranger', next: 25 },
+  { min: 25, title: 'Deep-Sky Navigator', next: 50 },
+  { min: 50, title: 'Master Stargazer', next: null },
+];
+
+function getRankTier(count) {
+  let current = RANK_TIERS[0];
+  for (const tier of RANK_TIERS) {
+    if (count >= tier.min) current = tier;
+  }
+  return current;
+}
+
+function syncLogBadge() {
+  const count = Object.keys(spottedLog).length;
+  els.navLogBadge.textContent = String(count);
+  els.navLogBadge.hidden = count === 0;
+  els.btnLogReset.hidden = count === 0;
+}
+
+function syncFoundButton() {
+  if (!state.selected) return;
+  const entry = spottedLog[spottedKey(state.selected.type, state.selected.id)];
+  if (entry) {
+    els.btnDetailFound.setAttribute('aria-pressed', 'true');
+    els.btnDetailFound.textContent = '✓ Spotted';
+    const d = new Date(entry.foundAt);
+    const when = d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    els.detailSpottedStamp.textContent = `Logged ${when} · ${entry.locationName} (${entry.dir} ${Math.round(entry.alt)}°)`;
+    els.detailSpottedStamp.hidden = false;
+  } else {
+    els.btnDetailFound.setAttribute('aria-pressed', 'false');
+    els.btnDetailFound.textContent = '★ Found It!';
+    els.detailSpottedStamp.hidden = true;
+    els.detailSpottedStamp.textContent = '';
+  }
+}
+
+function toggleFoundSelected() {
+  if (!state.selected) return;
+  const { type, id } = state.selected;
+  const key = spottedKey(type, id);
+  if (spottedLog[key]) {
+    delete spottedLog[key];
+  } else {
+    const pos = getObjectPosition(type, id);
+    const name = getObjectName(type, id) || id;
+    spottedLog[key] = {
+      type,
+      id,
+      name,
+      foundAt: new Date().toISOString(),
+      locationName: state.locationName,
+      alt: pos ? pos.alt : 0,
+      az: pos ? pos.az : 0,
+      dir: pos ? compassDirection(pos.az) : 'N',
+    };
+  }
+  saveLogbook();
+  syncFoundButton();
+  syncLogBadge();
+  if (state.activeTab === 'lookup') renderLookup();
+  if (state.activeTab === 'logbook') renderLogbook();
+}
+
+function makeLogStat(value, label) {
+  const box = document.createElement('div');
+  box.className = 'log-stat';
+  const num = document.createElement('span');
+  num.className = 'log-stat-num';
+  num.textContent = value;
+  const lbl = document.createElement('span');
+  lbl.className = 'log-stat-label';
+  lbl.textContent = label;
+  box.append(num, lbl);
+  return box;
+}
+
+function renderLogbook() {
+  const allEntries = Object.values(spottedLog).sort(
+    (a, b) => new Date(b.foundAt).getTime() - new Date(a.foundAt).getTime()
+  );
+  const total = allEntries.length;
+  const constCount = allEntries.filter((e) => e.type === 'constellation').length;
+  const planetCount = allEntries.filter((e) => e.type === 'planet' || e.type === 'moon').length;
+  const messierCount = allEntries.filter((e) => e.type === 'messier').length;
+  const starCount = allEntries.filter((e) => e.type === 'star').length;
+
+  const tier = getRankTier(total);
+  els.logRankTitle.textContent = tier.title;
+  els.logTotalCount.textContent = String(total);
+  if (tier.next === null) {
+    els.logRankFill.style.inlineSize = '100%';
+    els.logRankNext.textContent = 'Top rank reached! Keep logging every clear night.';
+  } else {
+    const span = Math.max(1, tier.next - tier.min);
+    const pct = Math.max(0, Math.min(100, ((total - tier.min) / span) * 100));
+    els.logRankFill.style.inlineSize = `${pct}%`;
+    const remain = tier.next - total;
+    els.logRankNext.textContent = total === 0
+      ? 'Tap any star, planet, or constellation and hit "Found It!" to start your life list.'
+      : `${remain} more sighting${remain === 1 ? '' : 's'} to reach the next explorer rank!`;
+  }
+
+  els.logStatsGrid.replaceChildren(
+    makeLogStat(`${constCount}/${CONSTELLATIONS.length}`, 'Consts'),
+    makeLogStat(`${planetCount}/6`, 'Solar Sys'),
+    makeLogStat(`${messierCount}/${MESSIER_OBJECTS.length}`, 'Deep Sky'),
+    makeLogStat(`${starCount}`, 'Stars')
+  );
+
+  const filter = state.logFilter;
+  const filtered = allEntries.filter((e) => {
+    if (filter === 'all') return true;
+    if (filter === 'planet') return e.type === 'planet' || e.type === 'moon';
+    return e.type === filter;
+  });
+
+  els.logListCount.textContent = `${filtered.length} logged`;
+  els.logList.replaceChildren();
+
+  if (filtered.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'inline-note';
+    empty.textContent = total === 0
+      ? 'No sightings logged yet. Head to Sky or Lookup, tap an object you see outside, and hit "★ Found It!"'
+      : 'No sightings in this category yet.';
+    els.logList.appendChild(empty);
+    return;
+  }
+
+  filtered.forEach((entry, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'log-entry';
+
+    const rank = document.createElement('span');
+    rank.className = 'log-rank-num';
+    rank.textContent = `#${idx + 1}`;
+
+    const main = document.createElement('div');
+    main.className = 'log-entry-main';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'log-entry-name';
+    nameEl.textContent = entry.name;
+    const d = new Date(entry.foundAt);
+    const when = d.toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const metaEl = document.createElement('span');
+    metaEl.className = 'log-entry-meta';
+    metaEl.textContent = `${when} · ${entry.locationName} · ${entry.dir} ${Math.round(entry.alt)}°`;
+    main.append(nameEl, metaEl);
+
+    const badge = document.createElement('span');
+    badge.className = 'badge badge-spotted';
+    badge.textContent = entry.type === 'messier'
+      ? 'Deep Sky'
+      : entry.type === 'moon'
+        ? 'Moon'
+        : entry.type.charAt(0).toUpperCase() + entry.type.slice(1);
+
+    btn.append(rank, main, badge);
+    btn.addEventListener('click', () => {
+      switchTab('sky');
+      selectObject(entry.type, entry.id, { center: true });
+    });
+    els.logList.appendChild(btn);
+  });
 }
 
 function drawSky(timestamp = 0) {
@@ -1223,6 +1441,7 @@ function updateDetailSheet() {
     els.targetBannerText.textContent = `${m.short} (${dir} · ${Math.round(pos.alt)}°)`;
     loadDetailMedia('messier', m);
   }
+  syncFoundButton();
 }
 
 // Tabs
@@ -1230,6 +1449,7 @@ function switchTab(tab) {
   state.activeTab = tab;
   els.viewSky.hidden = tab !== 'sky';
   els.viewLookup.hidden = tab !== 'lookup';
+  els.viewLogbook.hidden = tab !== 'logbook';
   els.viewSettings.hidden = tab !== 'settings';
   for (const btn of els.navTabs) {
     const active = btn.dataset.tab === tab;
@@ -1241,6 +1461,8 @@ function switchTab(tab) {
     resizeCanvas();
   } else if (tab === 'lookup') {
     renderLookup();
+  } else if (tab === 'logbook') {
+    renderLogbook();
   } else if (tab === 'settings') {
     syncSettingsUI();
   }
@@ -1357,7 +1579,7 @@ function renderBestTargets() {
 
     const kind = document.createElement('span');
     kind.className = 'best-card-kind';
-    kind.textContent = item.kind;
+    kind.textContent = isSpotted(item.type, item.id) ? `✓ ${item.kind}` : item.kind;
 
     const name = document.createElement('span');
     name.className = 'best-card-name';
@@ -1505,7 +1727,7 @@ function renderLookup() {
     main.className = 'result-main';
     const nameEl = document.createElement('span');
     nameEl.className = 'result-name';
-    nameEl.textContent = item.name;
+    nameEl.textContent = isSpotted(item.type, item.id) ? `✓ ${item.name}` : item.name;
     const subEl = document.createElement('span');
     subEl.className = 'result-sub';
     subEl.textContent = item.sub;
@@ -1797,10 +2019,33 @@ els.detailPhoto.addEventListener('error', () => {
     els.detailMediaBadge.textContent = 'Generic star preview';
   }
 });
+els.btnDetailFound.addEventListener('click', toggleFoundSelected);
 els.btnDetailClear.addEventListener('click', clearSelection);
 els.btnDetailCenter.addEventListener('click', () => {
   if (!state.selected) return;
   selectObject(state.selected.type, state.selected.id, { center: true });
+});
+
+els.logFilterChips.forEach((chip) => {
+  chip.addEventListener('click', () => {
+    state.logFilter = chip.dataset.logFilter;
+    els.logFilterChips.forEach((c) => {
+      const active = c === chip;
+      c.classList.toggle('is-active', active);
+      c.setAttribute('aria-selected', String(active));
+    });
+    renderLogbook();
+  });
+});
+
+els.btnLogReset.addEventListener('click', () => {
+  if (!window.confirm('Clear your entire spotted logbook?')) return;
+  spottedLog = {};
+  saveLogbook();
+  syncLogBadge();
+  syncFoundButton();
+  renderLogbook();
+  if (state.activeTab === 'lookup') renderLookup();
 });
 
 els.searchInput.addEventListener('input', (e) => {
