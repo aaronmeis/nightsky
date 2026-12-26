@@ -1,4 +1,5 @@
 import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js';
+import { BRIGHT_STARS } from './bright-stars.js';
 import { fetchObjectMedia, getOrgLinks } from './media.js';
 import { buildPassport } from './passport.js';
 import {
@@ -18,25 +19,6 @@ import {
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// Deterministic background starfield (in alt-az-free sky coordinates for richness)
-const DUST_STARS = (() => {
-  const arr = [];
-  let seed = 42197;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  for (let i = 0; i < 240; i++) {
-    arr.push({
-      ra: rand() * 24,
-      dec: Math.asin(rand() * 2 - 1) * (180 / Math.PI),
-      mag: 3.6 + rand() * 2.2,
-      phase: rand() * Math.PI * 2,
-    });
-  }
-  return arr;
-})();
 
 const defaultState = {
   lat: 41.6611,
@@ -604,15 +586,20 @@ function drawSky(timestamp = 0) {
     ctx.stroke();
   }
 
-  // Background dust stars
+  // Real J2000 bright star field (tiered by zoom so zoomed views reveal deeper real stars)
   const twinklePhase = REDUCED_MOTION ? 0 : timestamp * 0.0014;
-  for (const ds of DUST_STARS) {
-    const h = equatorialToHorizontal(ds.ra, ds.dec, state.lat, lst);
+  const magLimit = state.zoom >= 1.7 ? 5.0 : state.zoom >= 1.25 ? 4.65 : 4.25;
+  for (let i = 0; i < BRIGHT_STARS.length; i++) {
+    const [ra, dec, mag] = BRIGHT_STARS[i];
+    if (mag > magLimit) break; // BRIGHT_STARS is sorted brightest-first
+    const h = equatorialToHorizontal(ra, dec, state.lat, lst);
     if (h.alt < -1) continue;
     const p = projectAltAz(h.alt, h.az, hNorm, cx, cy, radius, state.panX, state.panY);
-    const alpha = Math.min(1, (h.alt + 1) / 8) * (0.28 + 0.18 * Math.sin(twinklePhase + ds.phase));
-    const r = Math.max(0.6, (6.2 - ds.mag) * 0.42);
-    ctx.fillStyle = red ? `rgba(210, 70, 58, ${alpha})` : `rgba(215, 228, 255, ${alpha})`;
+    const magFade = Math.max(0.22, Math.min(0.92, (5.4 - mag) / 4.2));
+    const twinkle = 0.85 + 0.15 * Math.sin(twinklePhase + i * 1.7);
+    const alpha = Math.min(1, (h.alt + 1) / 8) * magFade * twinkle;
+    const r = Math.max(0.65, Math.min(2.2, (5.5 - mag) * 0.42));
+    ctx.fillStyle = red ? `rgba(215, 72, 60, ${alpha})` : `rgba(218, 232, 255, ${alpha})`;
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
