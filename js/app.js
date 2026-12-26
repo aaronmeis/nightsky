@@ -1,5 +1,6 @@
 import { STARS, STAR_MAP, CONSTELLATIONS, PRESET_LOCATIONS } from './catalog.js';
 import { fetchObjectMedia, getOrgLinks } from './media.js';
+import { buildPassport } from './passport.js';
 import {
   mod,
   lstDegrees,
@@ -120,6 +121,10 @@ const els = {
   detailTitle: document.getElementById('detail-title'),
   detailSubtitle: document.getElementById('detail-subtitle'),
   detailMetrics: document.getElementById('detail-metrics'),
+  passportDateTag: document.getElementById('passport-date-tag'),
+  passportGrid: document.getElementById('passport-grid'),
+  passportCapsule: document.getElementById('passport-capsule'),
+  passportQuest: document.getElementById('passport-quest'),
   detailSummary: document.getElementById('detail-summary'),
   detailLatest: document.getElementById('detail-latest'),
   detailTip: document.getElementById('detail-tip'),
@@ -215,6 +220,35 @@ function setMediaMode(mode) {
   }
 }
 
+function makePassportRow(label, value) {
+  const row = document.createElement('div');
+  row.className = 'passport-row';
+  const dt = document.createElement('dt');
+  dt.textContent = label;
+  const dd = document.createElement('dd');
+  dd.textContent = value;
+  row.append(dt, dd);
+  return row;
+}
+
+function renderPassport(type, item, liveExtract = null) {
+  const p = buildPassport(type, item, liveExtract);
+  els.passportDateTag.textContent = p.catalogDate;
+  els.passportGrid.replaceChildren(
+    makePassportRow('Distance from Earth', p.distanceLy),
+    makePassportRow('Name Origin', p.nameOrigin),
+    makePassportRow('Discovered / Cataloged', p.discoveredBy)
+  );
+  if (p.timeCapsule) {
+    els.passportCapsule.textContent = p.timeCapsule;
+    els.passportCapsule.hidden = false;
+  } else {
+    els.passportCapsule.hidden = true;
+    els.passportCapsule.textContent = '';
+  }
+  els.passportQuest.textContent = `Field Quest: ${p.quest}`;
+}
+
 function renderOrgLinks(links) {
   els.detailOrgLinks.replaceChildren();
   for (const link of links) {
@@ -265,6 +299,7 @@ function loadDetailMedia(type, item) {
   const { signal } = mediaAbort;
 
   resetDetailMedia();
+  renderPassport(type, item);
   renderOrgLinks(getOrgLinks(type, item));
   els.detailMediaBadge.textContent = 'Checking latest photo…';
 
@@ -284,6 +319,7 @@ function loadDetailMedia(type, item) {
       if (data.extract) {
         els.detailLatest.textContent = shortExcerpt(data.extract);
         els.detailLatest.hidden = false;
+        renderPassport(type, item, data.extract);
       }
 
       renderOrgLinks(data.links);

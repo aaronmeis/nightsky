@@ -537,6 +537,93 @@ select:focus-visible {
   display: none;
 }
 
+/* Cosmic Passport Adventure Card */
+.passport-card {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.78rem 0.85rem;
+  border-radius: var(--radius-m);
+  border: 1px solid color-mix(in oklch, var(--accent) 32%, var(--border));
+  background: linear-gradient(
+    145deg,
+    color-mix(in oklch, var(--accent) 10%, var(--bg)) 0%,
+    color-mix(in oklch, var(--bg) 55%, var(--bg-elev)) 100%
+  );
+}
+
+.passport-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-block-end: 0.35rem;
+  border-block-end: 1px dashed color-mix(in oklch, var(--accent) 28%, var(--border));
+}
+
+.passport-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.passport-tag {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.passport-grid {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.passport-row {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.passport-row dt {
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.passport-row dd {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--text);
+  line-height: 1.38;
+}
+
+.passport-capsule {
+  padding-block: 0.38rem;
+  padding-inline: 0.6rem;
+  border-radius: var(--radius-s);
+  background: color-mix(in oklch, var(--good) 12%, transparent);
+  border: 1px solid color-mix(in oklch, var(--good) 32%, transparent);
+  font-size: 0.78rem;
+  color: var(--good);
+}
+
+.passport-capsule[hidden] {
+  display: none;
+}
+
+.passport-quest {
+  padding-block: 0.42rem;
+  padding-inline: 0.62rem;
+  border-radius: var(--radius-s);
+  background: color-mix(in oklch, var(--accent) 12%, transparent);
+  border-inline-start: 2px solid var(--accent);
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
 .org-section {
   display: grid;
   gap: 0.4rem;
