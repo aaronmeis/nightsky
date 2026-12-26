@@ -1,0 +1,1089 @@
+import { STARS, STAR_MAP, CONSTELLATIONS, PRESET_LOCATIONS } from './catalog.js';
+import {
+  mod,
+  lstDegrees,
+  equatorialToHorizontal,
+  compassDirection,
+  sunAltitude,
+  skyConditionLabel,
+  moonPhase,
+  projectAltAz,
+  constellationPosition,
+  milkyWayCurve,
+} from './astro.js';
+
+const STORAGE_KEY = 'nightsky_state_v1';
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Deterministic background starfield (in alt-az-free sky coordinates for richness)
+const DUST_STARS = (() => {
+  const arr = [];
+  let seed = 42197;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 240; i++) {
+    arr.push({
+      ra: rand() * 24,
+      dec: Math.asin(rand() * 2 - 1) * (180 / Math.PI),
+      mag: 3.6 + rand() * 2.2,
+      phase: rand() * Math.PI * 2,
+    });
+  }
+  return arr;
+})();
+
+const defaultState = {
+  lat: 41.6611,
+  lon: -91.5302,
+  locationName: 'Iowa City, US',
+  redMode: false,
+  showLines: true,
+  showLabels: true,
+  showStars: true,
+  showGrid: true,
+  heading: 0, // degrees; 0 = facing North
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+  timeOffsetHours: 0,
+  fixedTimeIso: null,
+  activeTab: 'sky',
+  filter: 'all',
+  searchQuery: '',
+  selected: null, // { type: 'constellation' | 'star', id: string }
+  compassActive: false,
+};
+
+function loadSaved() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return {
+      lat: typeof parsed.lat === 'number' ? parsed.lat : defaultState.lat,
+      lon: typeof parsed.lon === 'number' ? parsed.lon : defaultState.lon,
+      locationName: typeof parsed.locationName === 'string' ? parsed.locationName : defaultState.locationName,
+      redMode: Boolean(parsed.redMode),
+      showLines: parsed.showLines ?? true,
+      showLabels: parsed.showLabels ?? true,
+      showStars: parsed.showStars ?? true,
+      showGrid: parsed.showGrid ?? true,
+    };
+  } catch {
+    return {};
+  }
+}
+
+const state = { ...defaultState, ...loadSaved() };
+
+function persist() {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        lat: state.lat,
+        lon: state.lon,
+        locationName: state.locationName,
+        redMode: state.redMode,
+        showLines: state.showLines,
+        showLabels: state.showLabels,
+        showStars: state.showStars,
+        showGrid: state.showGrid,
+      })
+    );
+  } catch {
+    // Ignore storage errors (private browsing, quota, etc.)
+  }
+}
+
+// DOM refs
+const els = {
+  canvas: document.getElementById('sky-canvas'),
+  statusDot: document.getElementById('status-dot'),
+  statusText: document.getElementById('status-text'),
+  hudHeading: document.getElementById('hud-heading'),
+  hudTime: document.getElementById('hud-time'),
+  hudMoon: document.getElementById('hud-moon'),
+  hudHint: document.getElementById('hud-hint'),
+  btnCompass: document.getElementById('btn-compass'),
+  btnRedMode: document.getElementById('btn-red-mode'),
+  btnZoomIn: document.getElementById('btn-zoom-in'),
+  btnZoomOut: document.getElementById('btn-zoom-out'),
+  btnResetView: document.getElementById('btn-reset-view'),
+  targetBanner: document.getElementById('target-banner'),
+  targetBannerText: document.getElementById('target-banner-text'),
+  btnClearTarget: document.getElementById('btn-clear-target'),
+  detailSheet: document.getElementById('detail-sheet'),
+  detailTitle: document.getElementById('detail-title'),
+  detailSubtitle: document.getElementById('detail-subtitle'),
+  detailMetrics: document.getElementById('detail-metrics'),
+  detailSummary: document.getElementById('detail-summary'),
+  detailTip: document.getElementById('detail-tip'),
+  btnCloseDetail: document.getElementById('btn-close-detail'),
+  btnDetailCenter: document.getElementById('btn-detail-center'),
+  btnDetailClear: document.getElementById('btn-detail-clear'),
+  viewSky: document.getElementById('view-sky'),
+  viewLookup: document.getElementById('view-lookup'),
+  viewSettings: document.getElementById('view-settings'),
+  navTabs: Array.from(document.querySelectorAll('.nav-tab')),
+  searchInput: document.getElementById('search-input'),
+  filterChips: Array.from(document.querySelectorAll('.filter-chip')),
+  lookupCount: document.getElementById('lookup-count'),
+  lookupList: document.getElementById('lookup-list'),
+  btnGps: document.getElementById('btn-gps'),
+  locationReadout: document.getElementById('location-readout'),
+  presetLocations: document.getElementById('preset-locations'),
+  coordForm: document.getElementById('coord-form'),
+  inputLat: document.getElementById('input-lat'),
+  inputLon: document.getElementById('input-lon'),
+  gpsMessage: document.getElementById('gps-message'),
+  btnTimeNow: document.getElementById('btn-time-now'),
+  timeReadout: document.getElementById('time-readout'),
+  timeOffset: document.getElementById('time-offset'),
+  offsetLabel: document.getElementById('offset-label'),
+  inputDatetime: document.getElementById('input-datetime'),
+  toggleLines: document.getElementById('toggle-lines'),
+  toggleLabels: document.getElementById('toggle-labels'),
+  toggleStars: document.getElementById('toggle-stars'),
+  toggleGrid: document.getElementById('toggle-grid'),
+  toggleRed: document.getElementById('toggle-red'),
+};
+
+const ctx = els.canvas.getContext('2d');
+
+// Cached per-frame computed positions for hit-testing
+let latestStarPos = {};
+let latestConstPos = {};
+let latestScreenStars = [];
+let latestScreenConsts = [];
+let width = 0;
+let height = 0;
+let dpr = 1;
+let animFrameId = null;
+let targetHeading = null;
+let hintTimer = null;
+
+function effectiveDate() {
+  const base = state.fixedTimeIso ? new Date(state.fixedTimeIso) : new Date();
+  return new Date(base.getTime() + state.timeOffsetHours * 3600 * 1000);
+}
+
+function formatCoords(lat, lon) {
+  const latStr = `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}`;
+  const lonStr = `${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
+  return `${latStr}, ${lonStr}`;
+}
+
+function formatTimeShort(date) {
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function toDatetimeLocalValue(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.redMode ? 'red' : 'night';
+  els.btnRedMode.setAttribute('aria-pressed', String(state.redMode));
+  els.toggleRed.checked = state.redMode;
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', state.redMode ? '#180505' : '#060912');
+  }
+}
+
+function syncSettingsUI() {
+  els.locationReadout.textContent = `${state.locationName} · ${formatCoords(state.lat, state.lon)}`;
+  els.inputLat.value = state.lat.toFixed(2);
+  els.inputLon.value = state.lon.toFixed(2);
+  els.toggleLines.checked = state.showLines;
+  els.toggleLabels.checked = state.showLabels;
+  els.toggleStars.checked = state.showStars;
+  els.toggleGrid.checked = state.showGrid;
+  els.toggleRed.checked = state.redMode;
+  els.timeOffset.value = String(state.timeOffsetHours);
+  els.offsetLabel.textContent = `${state.timeOffsetHours > 0 ? '+' : ''}${state.timeOffsetHours} h`;
+
+  const now = effectiveDate();
+  if (state.fixedTimeIso) {
+    els.timeReadout.textContent = `Custom: ${now.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+  } else if (state.timeOffsetHours !== 0) {
+    els.timeReadout.textContent = `Preview: ${now.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+  } else {
+    els.timeReadout.textContent = `Live clock · ${formatTimeShort(now)}`;
+  }
+
+  for (const btn of els.presetLocations.querySelectorAll('.preset-btn')) {
+    const isMatch = btn.dataset.name === state.locationName;
+    btn.classList.toggle('is-active', isMatch);
+  }
+}
+
+function renderPresets() {
+  els.presetLocations.innerHTML = '';
+  for (const loc of PRESET_LOCATIONS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-btn';
+    btn.textContent = loc.name;
+    btn.dataset.name = loc.name;
+    btn.addEventListener('click', () => {
+      state.lat = loc.lat;
+      state.lon = loc.lon;
+      state.locationName = loc.name;
+      els.gpsMessage.textContent = '';
+      persist();
+      syncSettingsUI();
+      updateSkyMath();
+      renderLookup();
+    });
+    els.presetLocations.appendChild(btn);
+  }
+}
+
+function resizeCanvas() {
+  const rect = els.viewSky.getBoundingClientRect();
+  width = Math.max(1, rect.width);
+  height = Math.max(1, rect.height);
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  els.canvas.width = Math.floor(width * dpr);
+  els.canvas.height = Math.floor(height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function updateSkyMath() {
+  const date = effectiveDate();
+  const lst = lstDegrees(date, state.lon);
+
+  const starPos = {};
+  for (const star of STARS) {
+    starPos[star.id] = equatorialToHorizontal(star.ra, star.dec, state.lat, lst);
+  }
+  latestStarPos = starPos;
+
+  const constPos = {};
+  for (const c of CONSTELLATIONS) {
+    constPos[c.id] = constellationPosition(c, starPos);
+  }
+  latestConstPos = constPos;
+
+  const sAlt = sunAltitude(date, state.lat, state.lon);
+  const cond = skyConditionLabel(sAlt);
+  const moon = moonPhase(date);
+
+  els.statusDot.dataset.tone = cond.tone;
+  els.statusText.textContent = cond.label;
+  els.hudTime.textContent = formatTimeShort(date);
+  els.hudMoon.textContent = `${moon.emoji} ${moon.illumination}%`;
+
+  if (state.selected) {
+    updateDetailSheet();
+  }
+}
+
+function drawSky(timestamp = 0) {
+  if (width <= 1 || height <= 1) return;
+
+  // Smoothly animate heading when locating a target
+  if (targetHeading !== null && !state.compassActive) {
+    let diff = mod(targetHeading - state.heading + 540, 360) - 180;
+    if (Math.abs(diff) < 0.4 || REDUCED_MOTION) {
+      state.heading = mod(targetHeading, 360);
+      targetHeading = null;
+    } else {
+      state.heading = mod(state.heading + diff * 0.14, 360);
+    }
+  }
+
+  const hNorm = mod(state.heading, 360);
+  els.hudHeading.textContent = `Heading ${compassDirection(hNorm)} (${Math.round(hNorm)}°)`;
+
+  const date = effectiveDate();
+  const lst = lstDegrees(date, state.lon);
+  const red = state.redMode;
+
+  const cx = width / 2;
+  const cy = height / 2 + 8;
+  const baseRadius = Math.min(width, height) * 0.44;
+  const radius = baseRadius * state.zoom;
+
+  ctx.clearRect(0, 0, width, height);
+
+  // Subtle sky dome gradient inside horizon
+  const domeGrad = ctx.createRadialGradient(
+    cx + state.panX,
+    cy + state.panY,
+    radius * 0.05,
+    cx + state.panX,
+    cy + state.panY,
+    radius * 1.15
+  );
+  if (red) {
+    domeGrad.addColorStop(0, 'rgba(38, 8, 8, 0.92)');
+    domeGrad.addColorStop(0.75, 'rgba(20, 4, 4, 0.95)');
+    domeGrad.addColorStop(1, 'rgba(10, 2, 2, 1)');
+  } else {
+    domeGrad.addColorStop(0, 'rgba(14, 24, 52, 0.92)');
+    domeGrad.addColorStop(0.7, 'rgba(7, 13, 29, 0.96)');
+    domeGrad.addColorStop(1, 'rgba(4, 7, 16, 1)');
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx + state.panX, cy + state.panY, radius, 0, Math.PI * 2);
+  ctx.fillStyle = domeGrad;
+  ctx.fill();
+  ctx.clip();
+
+  // Milky Way soft band
+  const mw = milkyWayCurve(state.lat, lst);
+  ctx.beginPath();
+  let mwStarted = false;
+  for (const pt of mw) {
+    if (pt.alt < -8) {
+      mwStarted = false;
+      continue;
+    }
+    const p = projectAltAz(pt.alt, pt.az, hNorm, cx, cy, radius, state.panX, state.panY);
+    if (!mwStarted) {
+      ctx.moveTo(p.x, p.y);
+      mwStarted = true;
+    } else {
+      ctx.lineTo(p.x, p.y);
+    }
+  }
+  ctx.strokeStyle = red ? 'rgba(160, 40, 35, 0.12)' : 'rgba(150, 185, 255, 0.08)';
+  ctx.lineWidth = Math.max(24, radius * 0.2);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Altitude & Azimuth grid
+  if (state.showGrid) {
+    ctx.strokeStyle = red ? 'rgba(180, 55, 45, 0.2)' : 'rgba(130, 165, 230, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 6]);
+    for (const altRing of [30, 60]) {
+      const rRing = ((90 - altRing) / 90) * radius;
+      ctx.beginPath();
+      ctx.arc(cx + state.panX, cy + state.panY, rRing, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Crosshairs (N-S, E-W)
+    ctx.strokeStyle = red ? 'rgba(180, 55, 45, 0.16)' : 'rgba(130, 165, 230, 0.1)';
+    for (let az = 0; az < 180; az += 45) {
+      const p1 = projectAltAz(0, az, hNorm, cx, cy, radius, state.panX, state.panY);
+      const p2 = projectAltAz(0, az + 180, hNorm, cx, cy, radius, state.panX, state.panY);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+    }
+
+    // Zenith marker
+    ctx.strokeStyle = red ? 'rgba(220, 75, 60, 0.45)' : 'rgba(170, 200, 255, 0.32)';
+    ctx.beginPath();
+    ctx.moveTo(cx + state.panX - 6, cy + state.panY);
+    ctx.lineTo(cx + state.panX + 6, cy + state.panY);
+    ctx.moveTo(cx + state.panX, cy + state.panY - 6);
+    ctx.lineTo(cx + state.panX, cy + state.panY + 6);
+    ctx.stroke();
+  }
+
+  // Background dust stars
+  const twinklePhase = REDUCED_MOTION ? 0 : timestamp * 0.0014;
+  for (const ds of DUST_STARS) {
+    const h = equatorialToHorizontal(ds.ra, ds.dec, state.lat, lst);
+    if (h.alt < -1) continue;
+    const p = projectAltAz(h.alt, h.az, hNorm, cx, cy, radius, state.panX, state.panY);
+    const alpha = Math.min(1, (h.alt + 1) / 8) * (0.28 + 0.18 * Math.sin(twinklePhase + ds.phase));
+    const r = Math.max(0.6, (6.2 - ds.mag) * 0.42);
+    ctx.fillStyle = red ? `rgba(210, 70, 58, ${alpha})` : `rgba(215, 228, 255, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Constellation stick lines
+  latestScreenConsts = [];
+  if (state.showLines) {
+    for (const c of CONSTELLATIONS) {
+      const isSelected = state.selected?.type === 'constellation' && state.selected.id === c.id;
+      ctx.beginPath();
+      let hasVisibleSegment = false;
+      for (const [idA, idB] of c.lines) {
+        const a = latestStarPos[idA];
+        const b = latestStarPos[idB];
+        if (!a || !b) continue;
+        if (a.alt < -6 && b.alt < -6) continue;
+        const pa = projectAltAz(a.alt, a.az, hNorm, cx, cy, radius, state.panX, state.panY);
+        const pb = projectAltAz(b.alt, b.az, hNorm, cx, cy, radius, state.panX, state.panY);
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+        hasVisibleSegment = true;
+      }
+      if (!hasVisibleSegment) continue;
+      if (isSelected) {
+        ctx.strokeStyle = red ? 'rgba(255, 105, 85, 0.95)' : 'rgba(120, 195, 255, 0.95)';
+        ctx.lineWidth = 2.4;
+      } else {
+        ctx.strokeStyle = red ? 'rgba(205, 65, 55, 0.36)' : 'rgba(125, 168, 240, 0.36)';
+        ctx.lineWidth = 1.25;
+      }
+      ctx.stroke();
+    }
+  }
+
+  // Catalog bright stars
+  latestScreenStars = [];
+  for (const star of STARS) {
+    const pos = latestStarPos[star.id];
+    if (!pos || pos.alt < -2) continue;
+    const p = projectAltAz(pos.alt, pos.az, hNorm, cx, cy, radius, state.panX, state.panY);
+    const fade = Math.min(1, (pos.alt + 2) / 7);
+    const isStarSelected = state.selected?.type === 'star' && state.selected.id === star.id;
+    const size = Math.max(1.3, (4.4 - Math.max(-1.5, star.mag)) * 0.95);
+
+    // Glow halo for brighter stars or selected star
+    if (star.mag < 2.1 || isStarSelected) {
+      const haloR = isStarSelected ? size * 5.2 : size * 3.1;
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, haloR);
+      if (red) {
+        g.addColorStop(0, `rgba(255, 95, 78, ${0.42 * fade})`);
+        g.addColorStop(1, 'rgba(255, 60, 45, 0)');
+      } else {
+        g.addColorStop(0, `rgba(210, 232, 255, ${0.42 * fade})`);
+        g.addColorStop(1, 'rgba(120, 175, 255, 0)');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = red ? `rgba(255, 118, 96, ${0.95 * fade})` : star.color;
+    ctx.globalAlpha = fade;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Bright star labels
+    if (state.showStars && (star.mag <= 1.35 || isStarSelected || (state.zoom >= 1.4 && star.mag <= 2.25))) {
+      ctx.font = isStarSelected
+        ? '600 12px -apple-system, BlinkMacSystemFont, sans-serif'
+        : '500 10.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillStyle = red ? `rgba(255, 128, 108, ${0.88 * fade})` : `rgba(232, 240, 255, ${0.84 * fade})`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(star.name, p.x + size + 4, p.y);
+    }
+
+    latestScreenStars.push({ id: star.id, x: p.x, y: p.y, alt: pos.alt, mag: star.mag });
+  }
+
+  // Constellation names & pulsing target reticle
+  const pulse = REDUCED_MOTION ? 1 : 0.85 + 0.15 * Math.sin(timestamp * 0.005);
+  for (const c of CONSTELLATIONS) {
+    const pos = latestConstPos[c.id];
+    if (!pos || pos.alt < -4) continue;
+    const p = projectAltAz(pos.alt, pos.az, hNorm, cx, cy, radius, state.panX, state.panY);
+    const isSelected = state.selected?.type === 'constellation' && state.selected.id === c.id;
+
+    latestScreenConsts.push({ id: c.id, x: p.x, y: p.y, alt: pos.alt });
+
+    if (isSelected) {
+      ctx.strokeStyle = red ? 'rgba(255, 110, 90, 0.9)' : 'rgba(110, 195, 255, 0.9)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 18 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    if (state.showLabels || isSelected) {
+      const fade = Math.min(1, (pos.alt + 4) / 10);
+      ctx.font = isSelected
+        ? '700 12.5px -apple-system, BlinkMacSystemFont, sans-serif'
+        : '600 10.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.letterSpacing = '0.06em';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isSelected
+        ? (red ? '#ff8b78' : '#a8dcff')
+        : (red ? `rgba(225, 88, 72, ${0.72 * fade})` : `rgba(155, 192, 255, ${0.68 * fade})`);
+      ctx.fillText(c.name.toUpperCase(), p.x, p.y - (isSelected ? 26 : 0));
+      ctx.letterSpacing = '0px';
+    }
+  }
+
+  // Pulsing reticle for selected star
+  if (state.selected?.type === 'star') {
+    const pos = latestStarPos[state.selected.id];
+    if (pos && pos.alt >= -2) {
+      const p = projectAltAz(pos.alt, pos.az, hNorm, cx, cy, radius, state.panX, state.panY);
+      ctx.strokeStyle = red ? 'rgba(255, 110, 90, 0.92)' : 'rgba(110, 195, 255, 0.92)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 15 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore(); // end horizon clip
+
+  // Horizon Ring
+  ctx.strokeStyle = red ? 'rgba(220, 75, 62, 0.55)' : 'rgba(120, 168, 255, 0.42)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(cx + state.panX, cy + state.panY, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Cardinal Direction Labels outside horizon ring
+  const cardinals = [
+    { az: 0, label: 'N', major: true },
+    { az: 45, label: 'NE', major: false },
+    { az: 90, label: 'E', major: true },
+    { az: 135, label: 'SE', major: false },
+    { az: 180, label: 'S', major: true },
+    { az: 225, label: 'SW', major: false },
+    { az: 270, label: 'W', major: true },
+    { az: 315, label: 'NW', major: false },
+  ];
+  for (const card of cardinals) {
+    const p = projectAltAz(0, card.az, hNorm, cx, cy, radius + (card.major ? 16 : 14), state.panX, state.panY);
+    ctx.font = card.major
+      ? '700 13px -apple-system, BlinkMacSystemFont, sans-serif'
+      : '500 10px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (card.az === 0) {
+      ctx.fillStyle = red ? '#ff6f5b' : '#7ec4ff';
+    } else if (card.major) {
+      ctx.fillStyle = red ? 'rgba(235, 95, 80, 0.9)' : 'rgba(226, 236, 255, 0.88)';
+    } else {
+      ctx.fillStyle = red ? 'rgba(195, 70, 58, 0.58)' : 'rgba(165, 185, 220, 0.52)';
+    }
+    ctx.fillText(card.label, p.x, p.y);
+  }
+}
+
+function animate(ts) {
+  if (state.activeTab === 'sky') {
+    drawSky(ts);
+  }
+  animFrameId = requestAnimationFrame(animate);
+}
+
+// Selection & Detail Sheet
+function selectObject(type, id, { center = false } = {}) {
+  state.selected = { type, id };
+  updateDetailSheet();
+  els.detailSheet.hidden = false;
+
+  const pos = type === 'constellation' ? latestConstPos[id] : latestStarPos[id];
+  const name = type === 'constellation'
+    ? CONSTELLATIONS.find((c) => c.id === id)?.name
+    : STAR_MAP[id]?.name;
+
+  if (name) {
+    const dir = pos ? `${compassDirection(pos.az)} · ${Math.round(pos.alt)}°` : '';
+    els.targetBannerText.textContent = dir ? `${name} (${dir})` : name;
+    els.targetBanner.hidden = false;
+  }
+
+  if (center && pos) {
+    targetHeading = mod(pos.az, 360);
+    state.panX = 0;
+    state.panY = 0;
+    state.zoom = Math.max(state.zoom, pos.alt > 50 ? 1.05 : 1.15);
+  }
+}
+
+function clearSelection() {
+  state.selected = null;
+  els.detailSheet.hidden = true;
+  els.targetBanner.hidden = true;
+}
+
+function updateDetailSheet() {
+  if (!state.selected) return;
+  const { type, id } = state.selected;
+
+  if (type === 'constellation') {
+    const c = CONSTELLATIONS.find((item) => item.id === id);
+    const pos = latestConstPos[id];
+    if (!c || !pos) return;
+    els.detailTitle.textContent = c.name;
+    els.detailSubtitle.textContent = `${c.subtitle} · ${c.abbr} · Best in ${c.bestSeason}`;
+    const visible = pos.isVisible;
+    els.detailMetrics.innerHTML = `
+      <span class="metric-chip ${visible ? 'is-good' : 'is-low'}">${visible ? 'Visible now' : 'Below horizon'}</span>
+      <span class="metric-chip">Alt ${Math.round(pos.alt)}°</span>
+      <span class="metric-chip">${pos.direction} (${Math.round(pos.az)}°)</span>
+      <span class="metric-chip">${c.hemisphere}</span>
+    `;
+    els.detailSummary.textContent = c.summary;
+    els.detailTip.textContent = `Spotter tip: ${c.tip} Brightest: ${c.brightest}.`;
+    els.targetBannerText.textContent = `${c.name} (${pos.direction} · ${Math.round(pos.alt)}°)`;
+  } else {
+    const s = STAR_MAP[id];
+    const pos = latestStarPos[id];
+    if (!s || !pos) return;
+    const parent = CONSTELLATIONS.find((c) => c.lines.some(([a, b]) => a === id || b === id));
+    els.detailTitle.textContent = s.name;
+    els.detailSubtitle.textContent = `${s.bayer}${parent ? ` · ${parent.name}` : ''}`;
+    const visible = pos.alt > 0;
+    els.detailMetrics.innerHTML = `
+      <span class="metric-chip ${visible ? 'is-good' : 'is-low'}">${visible ? 'Above horizon' : 'Below horizon'}</span>
+      <span class="metric-chip">Alt ${Math.round(pos.alt)}°</span>
+      <span class="metric-chip">${compassDirection(pos.az)} (${Math.round(pos.az)}°)</span>
+      <span class="metric-chip">Mag ${s.mag.toFixed(2)}</span>
+    `;
+    els.detailSummary.textContent = parent
+      ? `${s.name} is a landmark star inside ${parent.name} (${parent.subtitle}). Lower magnitude numbers indicate brighter stars.`
+      : `${s.name} is one of the brightest reference stars in the night sky. Lower magnitude numbers indicate brighter stars.`;
+    els.detailTip.textContent = parent
+      ? `Constellation tip: ${parent.tip}`
+      : `Best seen when facing ${compassDirection(pos.az)} at about ${Math.max(0, Math.round(pos.alt))}° above the horizon.`;
+    els.targetBannerText.textContent = `${s.name} (${compassDirection(pos.az)} · ${Math.round(pos.alt)}°)`;
+  }
+}
+
+// Tabs
+function switchTab(tab) {
+  state.activeTab = tab;
+  els.viewSky.hidden = tab !== 'sky';
+  els.viewLookup.hidden = tab !== 'lookup';
+  els.viewSettings.hidden = tab !== 'settings';
+  for (const btn of els.navTabs) {
+    const active = btn.dataset.tab === tab;
+    btn.classList.toggle('is-active', active);
+    if (active) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  }
+  if (tab === 'sky') {
+    resizeCanvas();
+  } else if (tab === 'lookup') {
+    renderLookup();
+  } else if (tab === 'settings') {
+    syncSettingsUI();
+  }
+}
+
+// Lookup view rendering
+function renderLookup() {
+  const q = state.searchQuery.trim().toLowerCase();
+  const filter = state.filter;
+  const items = [];
+
+  if (filter !== 'stars') {
+    for (const c of CONSTELLATIONS) {
+      const pos = latestConstPos[c.id];
+      if (!pos) continue;
+      if (filter === 'visible' && !pos.isVisible) continue;
+      if (filter === 'Northern' && c.hemisphere !== 'Northern' && c.hemisphere !== 'Both') continue;
+      if (filter === 'Southern' && c.hemisphere !== 'Southern' && c.hemisphere !== 'Both') continue;
+      if (q) {
+        const hay = `${c.name} ${c.subtitle} ${c.abbr} ${c.brightest} ${c.summary} ${c.bestSeason}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      items.push({
+        type: 'constellation',
+        id: c.id,
+        name: c.name,
+        sub: `${c.subtitle} · Best in ${c.bestSeason}`,
+        alt: pos.alt,
+        az: pos.az,
+        dir: pos.direction,
+        visible: pos.isVisible,
+      });
+    }
+  }
+
+  if (filter === 'stars' || (filter === 'all' && q.length > 0)) {
+    for (const s of STARS) {
+      const pos = latestStarPos[s.id];
+      if (!pos) continue;
+      if (filter === 'stars' && s.mag > 2.7 && !q) continue;
+      if (q) {
+        const hay = `${s.name} ${s.bayer}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      items.push({
+        type: 'star',
+        id: s.id,
+        name: s.name,
+        sub: `Star · ${s.bayer} · Mag ${s.mag.toFixed(2)}`,
+        alt: pos.alt,
+        az: pos.az,
+        dir: compassDirection(pos.az),
+        visible: pos.alt > 0,
+      });
+    }
+  }
+
+  items.sort((a, b) => {
+    if (a.visible !== b.visible) return a.visible ? -1 : 1;
+    return b.alt - a.alt;
+  });
+
+  const visCount = items.filter((i) => i.visible).length;
+  els.lookupCount.textContent = `${items.length} found · ${visCount} currently above horizon`;
+  els.lookupList.innerHTML = '';
+
+  if (items.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'inline-note';
+    empty.textContent = 'No matching constellations or stars. Try searching "Orion", "Sirius", "Dipper", or switch filters.';
+    els.lookupList.appendChild(empty);
+    return;
+  }
+
+  for (const item of items) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'result-card';
+    card.innerHTML = `
+      <div class="result-main">
+        <span class="result-name">${item.name}</span>
+        <span class="result-sub">${item.sub}</span>
+      </div>
+      <div class="result-status">
+        <span class="badge ${item.visible ? 'badge-visible' : ''}">${item.visible ? 'Visible' : 'Below'}</span>
+        <span class="bearing-text">${item.dir} · ${Math.round(item.alt)}°</span>
+      </div>
+    `;
+    card.addEventListener('click', () => {
+      switchTab('sky');
+      selectObject(item.type, item.id, { center: true });
+    });
+    els.lookupList.appendChild(card);
+  }
+}
+
+// Live Compass (DeviceOrientationEvent)
+let orientationHandler = null;
+async function toggleCompass() {
+  if (state.compassActive) {
+    state.compassActive = false;
+    if (orientationHandler) {
+      window.removeEventListener('deviceorientation', orientationHandler);
+      window.removeEventListener('deviceorientationabsolute', orientationHandler);
+    }
+    els.btnCompass.setAttribute('aria-pressed', 'false');
+    return;
+  }
+
+  if (!('DeviceOrientationEvent' in window)) {
+    els.gpsMessage.textContent = 'Live compass sensor not available on this device. Drag the sky map instead.';
+    els.hudHint.textContent = 'Compass unavailable — drag to rotate';
+    els.hudHint.classList.remove('is-faded');
+    return;
+  }
+
+  if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+    try {
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res !== 'granted') {
+        els.hudHint.textContent = 'Compass permission denied';
+        els.hudHint.classList.remove('is-faded');
+        return;
+      }
+    } catch {
+      els.hudHint.textContent = 'Could not enable compass';
+      els.hudHint.classList.remove('is-faded');
+      return;
+    }
+  }
+
+  orientationHandler = (e) => {
+    let heading = null;
+    if (typeof e.webkitCompassHeading === 'number') {
+      heading = e.webkitCompassHeading;
+    } else if (typeof e.alpha === 'number') {
+      heading = mod(360 - e.alpha, 360);
+    }
+    if (heading === null) return;
+    const diff = mod(heading - state.heading + 540, 360) - 180;
+    state.heading = mod(state.heading + diff * 0.25, 360);
+    targetHeading = null;
+  };
+
+  window.addEventListener('deviceorientationabsolute', orientationHandler, true);
+  window.addEventListener('deviceorientation', orientationHandler, true);
+  state.compassActive = true;
+  els.btnCompass.setAttribute('aria-pressed', 'true');
+  els.hudHint.textContent = 'Live compass active — point toward the sky';
+  els.hudHint.classList.remove('is-faded');
+  scheduleHintFade();
+}
+
+function scheduleHintFade() {
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => {
+    els.hudHint.classList.add('is-faded');
+  }, 4500);
+}
+
+// Pointer / Touch gestures on canvas (drag rotate, pinch zoom, tap select)
+const pointers = new Map();
+let gestureStart = null;
+let movedDist = 0;
+
+els.canvas.addEventListener('pointerdown', (e) => {
+  els.canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  els.hudHint.classList.add('is-faded');
+  if (pointers.size === 1) {
+    movedDist = 0;
+    gestureStart = {
+      type: 'drag',
+      x: e.clientX,
+      y: e.clientY,
+      heading: state.heading,
+      panX: state.panX,
+      panY: state.panY,
+    };
+  } else if (pointers.size === 2) {
+    const pts = Array.from(pointers.values());
+    gestureStart = {
+      type: 'pinch',
+      dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+      zoom: state.zoom,
+    };
+  }
+});
+
+els.canvas.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId) || !gestureStart) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (pointers.size === 1 && gestureStart.type === 'drag') {
+    const dx = e.clientX - gestureStart.x;
+    const dy = e.clientY - gestureStart.y;
+    movedDist += Math.hypot(dx, dy);
+    if (!state.compassActive) {
+      targetHeading = null;
+      state.heading = mod(gestureStart.heading + dx * 0.35, 360);
+    }
+    const maxPan = Math.min(width, height) * 0.32 * state.zoom;
+    state.panY = Math.max(-maxPan, Math.min(maxPan, gestureStart.panY + dy * 0.65));
+  } else if (pointers.size === 2 && gestureStart.type === 'pinch') {
+    const pts = Array.from(pointers.values());
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (gestureStart.dist > 10) {
+      const nextZoom = gestureStart.zoom * (dist / gestureStart.dist);
+      state.zoom = Math.max(0.8, Math.min(2.8, nextZoom));
+    }
+  }
+});
+
+function handlePointerEnd(e) {
+  const wasSingleTap = pointers.size === 1 && movedDist < 12;
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0) {
+    gestureStart = null;
+    if (wasSingleTap) {
+      const rect = els.canvas.getBoundingClientRect();
+      handleCanvasTap(e.clientX - rect.left, e.clientY - rect.top);
+    }
+  }
+}
+
+els.canvas.addEventListener('pointerup', handlePointerEnd);
+els.canvas.addEventListener('pointercancel', handlePointerEnd);
+
+els.canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.12 : 0.89;
+  state.zoom = Math.max(0.8, Math.min(2.8, state.zoom * factor));
+}, { passive: false });
+
+function handleCanvasTap(x, y) {
+  // Prefer bright stars within 24px
+  let bestStar = null;
+  let bestStarDist = 24;
+  for (const s of latestScreenStars) {
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d < bestStarDist && s.mag <= 3.6) {
+      bestStarDist = d;
+      bestStar = s;
+    }
+  }
+  if (bestStar) {
+    selectObject('star', bestStar.id);
+    return;
+  }
+
+  // Otherwise nearest constellation centroid within 44px
+  let bestConst = null;
+  let bestConstDist = 44;
+  for (const c of latestScreenConsts) {
+    const d = Math.hypot(c.x - x, c.y - y);
+    if (d < bestConstDist) {
+      bestConstDist = d;
+      bestConst = c;
+    }
+  }
+  if (bestConst) {
+    selectObject('constellation', bestConst.id);
+    return;
+  }
+
+  clearSelection();
+}
+
+// Wire controls
+els.navTabs.forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+els.btnCompass.addEventListener('click', toggleCompass);
+
+els.btnRedMode.addEventListener('click', () => {
+  state.redMode = !state.redMode;
+  applyTheme();
+  persist();
+});
+
+els.btnZoomIn.addEventListener('click', () => {
+  state.zoom = Math.min(2.8, state.zoom * 1.2);
+});
+
+els.btnZoomOut.addEventListener('click', () => {
+  state.zoom = Math.max(0.8, state.zoom / 1.2);
+});
+
+els.btnResetView.addEventListener('click', () => {
+  targetHeading = 0;
+  state.panX = 0;
+  state.panY = 0;
+  state.zoom = 1;
+});
+
+els.btnClearTarget.addEventListener('click', clearSelection);
+els.btnCloseDetail.addEventListener('click', () => { els.detailSheet.hidden = true; });
+els.btnDetailClear.addEventListener('click', clearSelection);
+els.btnDetailCenter.addEventListener('click', () => {
+  if (!state.selected) return;
+  selectObject(state.selected.type, state.selected.id, { center: true });
+});
+
+els.searchInput.addEventListener('input', (e) => {
+  state.searchQuery = e.target.value;
+  renderLookup();
+});
+
+els.filterChips.forEach((chip) => {
+  chip.addEventListener('click', () => {
+    state.filter = chip.dataset.filter;
+    els.filterChips.forEach((c) => {
+      const active = c === chip;
+      c.classList.toggle('is-active', active);
+      c.setAttribute('aria-selected', String(active));
+    });
+    renderLookup();
+  });
+});
+
+els.btnGps.addEventListener('click', () => {
+  if (!('geolocation' in navigator)) {
+    els.gpsMessage.textContent = 'Geolocation is not supported in this browser.';
+    return;
+  }
+  els.gpsMessage.textContent = 'Requesting your location…';
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      state.lat = pos.coords.latitude;
+      state.lon = pos.coords.longitude;
+      state.locationName = 'My Location';
+      els.gpsMessage.textContent = `Updated to ${formatCoords(state.lat, state.lon)}.`;
+      persist();
+      syncSettingsUI();
+      updateSkyMath();
+      renderLookup();
+    },
+    (err) => {
+      els.gpsMessage.textContent = `Location denied or unavailable (${err.message}). Pick a city or enter coordinates below.`;
+    },
+    { enableHighAccuracy: false, timeout: 10000 }
+  );
+});
+
+els.coordForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const lat = Number(els.inputLat.value);
+  const lon = Number(els.inputLon.value);
+  if (Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+    state.lat = lat;
+    state.lon = lon;
+    state.locationName = 'Custom';
+    els.gpsMessage.textContent = `Set to ${formatCoords(lat, lon)}.`;
+    persist();
+    syncSettingsUI();
+    updateSkyMath();
+    renderLookup();
+  }
+});
+
+els.timeOffset.addEventListener('input', (e) => {
+  state.timeOffsetHours = Number(e.target.value);
+  syncSettingsUI();
+  updateSkyMath();
+  renderLookup();
+});
+
+els.inputDatetime.addEventListener('change', (e) => {
+  if (!e.target.value) return;
+  state.fixedTimeIso = new Date(e.target.value).toISOString();
+  state.timeOffsetHours = 0;
+  syncSettingsUI();
+  updateSkyMath();
+  renderLookup();
+});
+
+els.btnTimeNow.addEventListener('click', () => {
+  state.fixedTimeIso = null;
+  state.timeOffsetHours = 0;
+  els.inputDatetime.value = toDatetimeLocalValue(new Date());
+  syncSettingsUI();
+  updateSkyMath();
+  renderLookup();
+});
+
+els.toggleLines.addEventListener('change', (e) => { state.showLines = e.target.checked; persist(); });
+els.toggleLabels.addEventListener('change', (e) => { state.showLabels = e.target.checked; persist(); });
+els.toggleStars.addEventListener('change', (e) => { state.showStars = e.target.checked; persist(); });
+els.toggleGrid.addEventListener('change', (e) => { state.showGrid = e.target.checked; persist(); });
+els.toggleRed.addEventListener('change', (e) => {
+  state.redMode = e.target.checked;
+  applyTheme();
+  persist();
+});
+
+window.addEventListener('resize', resizeCanvas);
+
+// Init
+renderPresets();
+applyTheme();
+els.inputDatetime.value = toDatetimeLocalValue(new Date());
+syncSettingsUI();
+resizeCanvas();
+updateSkyMath();
+renderLookup();
+scheduleHintFade();
+
+// Update sky positions every 15 seconds for live clock
+setInterval(() => {
+  if (!state.fixedTimeIso) {
+    updateSkyMath();
+    if (state.activeTab === 'lookup') renderLookup();
+  }
+}, 15000);
+
+animFrameId = requestAnimationFrame(animate);
