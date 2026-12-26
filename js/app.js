@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=10';
-import { BRIGHT_STARS } from './bright-stars.js?v=10';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=10';
-import { buildPassport } from './passport.js?v=10';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=11';
+import { BRIGHT_STARS } from './bright-stars.js?v=11';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=11';
+import { buildPassport } from './passport.js?v=11';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=10';
+} from './astro.js?v=11';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -1297,7 +1297,7 @@ function syncTargetBanner() {
         ? ` · ${Math.round(angularSeparationDeg(posA.alt, posA.az, posB.alt, posB.az))}° apart`
         : '';
     els.targetBannerText.textContent = `Comparing ${nameA} vs ${nameB}${sepText}`;
-    els.btnClearTarget.textContent = 'Exit';
+    els.btnClearTarget.textContent = 'Show All Stars';
     els.targetBanner.hidden = false;
     return;
   }
@@ -2218,10 +2218,12 @@ els.btnZoomOut.addEventListener('click', () => {
 });
 
 els.btnResetView.addEventListener('click', () => {
+  state.compareFocus = null;
   targetHeading = 0;
   state.panX = 0;
   state.panY = 0;
   state.zoom = 1;
+  syncTargetBanner();
 });
 
 els.btnTargetReopen.addEventListener('click', () => {
