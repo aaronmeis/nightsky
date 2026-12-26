@@ -1,7 +1,8 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=14';
-import { BRIGHT_STARS } from './bright-stars.js?v=14';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=14';
-import { buildPassport } from './passport.js?v=14';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=15';
+import { BRIGHT_STARS } from './bright-stars.js?v=15';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=15';
+import { buildPassport } from './passport.js?v=15';
+import { startSpatialTrack, stopSpatialTrack } from './space-audio.js?v=15';
 import {
   mod,
   lstDegrees,
@@ -15,7 +16,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=14';
+} from './astro.js?v=15';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -289,6 +290,7 @@ function pickRandomVoiceForObject(key) {
 function stopNarration(statusMessage = null) {
   isSpeaking = false;
   currentUtter = null;
+  stopSpatialTrack();
   if ('speechSynthesis' in window) {
     try {
       if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
@@ -364,7 +366,9 @@ function toggleNarration() {
   isSpeaking = true;
   els.btnDetailAudio.setAttribute('aria-pressed', 'true');
   els.btnDetailAudio.textContent = '⏹ Stop';
-  els.detailAudioStatus.textContent = voice ? `Voice: ${voice.name}` : 'Speaking…';
+  const trackName = startSpatialTrack(key);
+  const voicePart = voice ? `Voice: ${voice.name}` : 'Speaking';
+  els.detailAudioStatus.textContent = trackName ? `${voicePart} · Track: ${trackName}` : voicePart;
   els.detailAudioStatus.hidden = false;
   window.speechSynthesis.speak(utter);
 }
