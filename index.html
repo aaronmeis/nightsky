@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./css/styles.css?v=4" />
+  <link rel="stylesheet" href="./css/styles.css?v=5" />
 </head>
 <body>
   <div class="app-shell">
@@ -104,6 +104,8 @@
           <div class="detail-media" id="detail-media">
             <img id="detail-photo" src="./star-fallback.svg" alt="Star preview" loading="eager" referrerpolicy="no-referrer" />
             <video id="detail-video" muted playsinline controls preload="metadata" hidden></video>
+            <button class="media-nav media-prev" id="btn-media-prev" type="button" aria-label="Previous media" hidden>‹</button>
+            <button class="media-nav media-next" id="btn-media-next" type="button" aria-label="Next media" hidden>›</button>
             <div class="media-overlay">
               <span class="media-badge" id="detail-media-badge">Generic star preview</span>
               <div class="media-switch" id="media-switch" hidden>
@@ -365,6 +367,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=4"></script>
+  <script type="module" src="./js/app.js?v=5"></script>
 </body>
 </html>

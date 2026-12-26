@@ -474,6 +474,40 @@ select:focus-visible {
   pointer-events: auto;
 }
 
+.media-nav {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--bg) 72%, transparent);
+  color: var(--text);
+  font-size: 1.35rem;
+  line-height: 1;
+  backdrop-filter: blur(6px);
+}
+
+.media-nav[hidden] {
+  display: none;
+}
+
+.media-prev {
+  inset-inline-start: 0.45rem;
+}
+
+.media-next {
+  inset-inline-end: 0.45rem;
+}
+
+.media-nav:active {
+  transform: translateY(-50%) scale(0.92);
+}
+
 .media-badge {
   padding-block: 0.18rem;
   padding-inline: 0.55rem;

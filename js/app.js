@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=4';
-import { BRIGHT_STARS } from './bright-stars.js?v=4';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=4';
-import { buildPassport } from './passport.js?v=4';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=5';
+import { BRIGHT_STARS } from './bright-stars.js?v=5';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=5';
+import { buildPassport } from './passport.js?v=5';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=4';
+} from './astro.js?v=5';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -159,6 +159,8 @@ const els = {
   mediaSwitch: document.getElementById('media-switch'),
   btnMediaPhoto: document.getElementById('btn-media-photo'),
   btnMediaVideo: document.getElementById('btn-media-video'),
+  btnMediaPrev: document.getElementById('btn-media-prev'),
+  btnMediaNext: document.getElementById('btn-media-next'),
   detailOrgLinks: document.getElementById('detail-org-links'),
   btnCloseDetail: document.getElementById('btn-close-detail'),
   btnDetailFound: document.getElementById('btn-detail-found'),
@@ -228,8 +230,18 @@ let targetHeading = null;
 let hintTimer = null;
 let mediaAbort = null;
 let currentMedia = null;
+let mediaGallery = [];
+let mediaIndex = 0;
+let mediaRotateTimer = null;
 let activeMediaMode = 'photo';
 let lastMediaKey = null;
+
+function stopMediaRotation() {
+  if (mediaRotateTimer) {
+    clearInterval(mediaRotateTimer);
+    mediaRotateTimer = null;
+  }
+}
 
 function stopDetailVideo() {
   try {
@@ -239,32 +251,78 @@ function stopDetailVideo() {
   }
 }
 
-function setMediaMode(mode) {
-  activeMediaMode = mode;
-  const showVideo = mode === 'video' && currentMedia?.video?.url;
-  els.detailPhoto.hidden = Boolean(showVideo);
-  els.detailVideo.hidden = !showVideo;
-  els.btnMediaPhoto.classList.toggle('is-active', !showVideo);
-  els.btnMediaVideo.classList.toggle('is-active', Boolean(showVideo));
+function startMediaRotationIfEligible() {
+  stopMediaRotation();
+  // Rotate ONLY when at least 3 verified media items are available and motion is allowed
+  if (REDUCED_MOTION || mediaGallery.length < 3) return;
+  mediaRotateTimer = setInterval(() => {
+    if (els.detailSheet.hidden || activeMediaMode === 'video') return;
+    stepMediaGallery(1);
+  }, 5500);
+}
 
-  if (showVideo) {
-    if (els.detailVideo.getAttribute('src') !== currentMedia.video.url) {
-      els.detailVideo.setAttribute('src', currentMedia.video.url);
-      if (currentMedia.video.poster) {
-        els.detailVideo.setAttribute('poster', currentMedia.video.poster);
-      } else {
-        els.detailVideo.removeAttribute('poster');
-      }
+function showGalleryItem(idx) {
+  if (mediaGallery.length === 0) {
+    els.detailPhoto.hidden = false;
+    els.detailVideo.hidden = true;
+    els.detailPhoto.src = './star-fallback.svg';
+    els.detailMediaBadge.textContent = 'Generic star preview';
+    els.btnMediaPrev.hidden = true;
+    els.btnMediaNext.hidden = true;
+    return;
+  }
+
+  mediaIndex = mod(idx, mediaGallery.length);
+  const item = mediaGallery[mediaIndex];
+  const counter = mediaGallery.length >= 2 ? `${mediaIndex + 1}/${mediaGallery.length} · ` : '';
+  const hasMultiple = mediaGallery.length >= 2;
+  els.btnMediaPrev.hidden = !hasMultiple;
+  els.btnMediaNext.hidden = !hasMultiple;
+
+  if (item.kind === 'video') {
+    activeMediaMode = 'video';
+    els.detailPhoto.hidden = true;
+    els.detailVideo.hidden = false;
+    els.btnMediaPhoto.classList.remove('is-active');
+    els.btnMediaVideo.classList.add('is-active');
+    if (els.detailVideo.getAttribute('src') !== item.url) {
+      els.detailVideo.setAttribute('src', item.url);
+      if (item.poster) els.detailVideo.setAttribute('poster', item.poster);
+      else els.detailVideo.removeAttribute('poster');
     }
-    els.detailMediaBadge.textContent = `Video · ${currentMedia.video.source}`;
-    els.detailVideo.play().catch(() => {
-      // Autoplay blocked on some browsers — native controls remain visible
-    });
+    els.detailMediaBadge.textContent = `${counter}Video · ${item.source}`;
+    els.detailVideo.play().catch(() => {});
   } else {
+    activeMediaMode = 'photo';
     stopDetailVideo();
-    els.detailMediaBadge.textContent = currentMedia?.photo
-      ? `Photo · ${currentMedia.photo.source}`
-      : 'Generic star preview';
+    els.detailVideo.hidden = true;
+    els.detailPhoto.hidden = false;
+    els.btnMediaPhoto.classList.add('is-active');
+    els.btnMediaVideo.classList.remove('is-active');
+    els.detailPhoto.src = item.url;
+    els.detailPhoto.alt = item.title || 'Sky object photo';
+    els.detailMediaBadge.textContent = `${counter}${item.source}`;
+  }
+}
+
+function stepMediaGallery(delta) {
+  if (mediaGallery.length < 2) return;
+  showGalleryItem(mediaIndex + delta);
+}
+
+function setMediaMode(mode) {
+  if (mode === 'video') {
+    const vIdx = mediaGallery.findIndex((g) => g.kind === 'video');
+    if (vIdx >= 0) {
+      stopMediaRotation();
+      showGalleryItem(vIdx);
+    }
+    return;
+  }
+  const pIdx = mediaGallery.findIndex((g) => g.kind === 'photo');
+  if (pIdx >= 0) {
+    showGalleryItem(pIdx);
+    startMediaRotationIfEligible();
   }
 }
 
@@ -321,6 +379,7 @@ function shortExcerpt(text) {
 }
 
 function resetDetailMedia() {
+  stopMediaRotation();
   stopDetailVideo();
   els.detailVideo.removeAttribute('src');
   els.detailVideo.hidden = true;
@@ -328,10 +387,14 @@ function resetDetailMedia() {
   els.detailPhoto.src = './star-fallback.svg';
   els.detailPhoto.alt = 'Generic star preview';
   els.mediaSwitch.hidden = true;
+  els.btnMediaPrev.hidden = true;
+  els.btnMediaNext.hidden = true;
   els.detailMediaBadge.textContent = 'Generic star preview';
   els.detailLatest.hidden = true;
   els.detailLatest.textContent = '';
   currentMedia = null;
+  mediaGallery = [];
+  mediaIndex = 0;
   activeMediaMode = 'photo';
 }
 
@@ -355,14 +418,7 @@ function loadDetailMedia(type, item) {
     .then((data) => {
       if (signal.aborted || lastMediaKey !== key) return;
       currentMedia = data;
-
-      if (data.photo?.url) {
-        els.detailPhoto.src = data.photo.url;
-        els.detailPhoto.alt = `${item.name} — ${data.photo.source}`;
-      } else {
-        els.detailPhoto.src = './star-fallback.svg';
-        els.detailPhoto.alt = `${item.name} generic star preview`;
-      }
+      mediaGallery = Array.isArray(data.gallery) ? data.gallery.slice() : [];
 
       if (data.extract) {
         els.detailLatest.textContent = shortExcerpt(data.extract);
@@ -372,17 +428,17 @@ function loadDetailMedia(type, item) {
 
       renderOrgLinks(data.links);
 
-      if (data.video?.url) {
-        els.mediaSwitch.hidden = false;
-        // Autoplay muted preview clip when motion is allowed; otherwise stay on Photo
-        if (!REDUCED_MOTION) {
-          setMediaMode('video');
-        } else {
-          setMediaMode('photo');
-        }
+      const hasVideo = mediaGallery.some((g) => g.kind === 'video');
+      const hasPhoto = mediaGallery.some((g) => g.kind === 'photo');
+      els.mediaSwitch.hidden = !(hasVideo && hasPhoto);
+
+      if (mediaGallery.length > 0) {
+        // Start on the first verified photo so users see a crisp picture right away;
+        // auto-rotate ONLY when 3+ verified items are found.
+        showGalleryItem(0);
+        startMediaRotationIfEligible();
       } else {
-        els.mediaSwitch.hidden = true;
-        setMediaMode('photo');
+        showGalleryItem(0);
       }
     })
     .catch(() => {
@@ -1137,6 +1193,7 @@ function clearSelection() {
   state.selected = null;
   lastMediaKey = null;
   if (mediaAbort) mediaAbort.abort();
+  stopMediaRotation();
   stopDetailVideo();
   els.detailSheet.hidden = true;
   els.targetBanner.hidden = true;
@@ -2008,11 +2065,20 @@ els.btnResetView.addEventListener('click', () => {
 
 els.btnClearTarget.addEventListener('click', clearSelection);
 els.btnCloseDetail.addEventListener('click', () => {
+  stopMediaRotation();
   stopDetailVideo();
   els.detailSheet.hidden = true;
 });
 els.btnMediaPhoto.addEventListener('click', () => setMediaMode('photo'));
 els.btnMediaVideo.addEventListener('click', () => setMediaMode('video'));
+els.btnMediaPrev.addEventListener('click', () => {
+  stepMediaGallery(-1);
+  startMediaRotationIfEligible();
+});
+els.btnMediaNext.addEventListener('click', () => {
+  stepMediaGallery(1);
+  startMediaRotationIfEligible();
+});
 els.detailPhoto.addEventListener('error', () => {
   if (!els.detailPhoto.src.endsWith('star-fallback.svg')) {
     els.detailPhoto.src = './star-fallback.svg';

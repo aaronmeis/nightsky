@@ -125,26 +125,33 @@ function titleMatchesQuery(title, rawQuery) {
   return words.some((w) => hay.includes(w));
 }
 
-async function fetchNasaPhoto(query, signal) {
-  const url = `https://images-api.nasa.gov/search?q=${encodeURIComponent(query)}&media_type=image&page_size=6`;
+async function fetchNasaPhotos(query, signal, limit = 3) {
+  const url = `https://images-api.nasa.gov/search?q=${encodeURIComponent(query)}&media_type=image&page_size=10`;
   const res = await fetch(url, { signal });
-  if (!res.ok) return null;
+  if (!res.ok) return [];
   const data = await res.json();
   const items = data?.collection?.items || [];
+  const results = [];
+  const seenUrls = new Set();
 
   for (const entry of items) {
     const meta = entry.data?.[0];
     const preview = entry.links?.find((l) => l.rel === 'preview' && l.href)?.href;
     if (!meta || !preview) continue;
     if (!titleMatchesQuery(meta.title, query)) continue;
-    return {
-      url: preview,
+    const safeUrl = preview.replace(/^http:\/\//i, 'https://');
+    if (seenUrls.has(safeUrl)) continue;
+    seenUrls.add(safeUrl);
+    results.push({
+      kind: 'photo',
+      url: safeUrl,
       title: meta.title || query,
       source: 'NASA Image Library',
       pageUrl: `https://images.nasa.gov/details/${encodeURIComponent(meta.nasa_id)}`,
-    };
+    });
+    if (results.length >= limit) break;
   }
-  return null;
+  return results;
 }
 
 async function fetchNasaVideo(query, signal) {
@@ -201,26 +208,62 @@ export async function fetchObjectMedia(type, item, signal) {
 
   const tasks = [
     fetchWikiSummary(type, item, signal),
-    isProperName ? fetchNasaPhoto(query, signal) : Promise.resolve(null),
+    isProperName ? fetchNasaPhotos(query, signal, 4) : Promise.resolve([]),
     isProperName ? fetchNasaVideo(query, signal) : Promise.resolve(null),
   ];
 
   const [wikiRes, photoRes, videoRes] = await Promise.allSettled(tasks);
 
   const wiki = wikiRes.status === 'fulfilled' ? wikiRes.value : null;
-  const nasaPhoto = photoRes.status === 'fulfilled' ? photoRes.value : null;
+  const nasaPhotos = photoRes.status === 'fulfilled' && Array.isArray(photoRes.value) ? photoRes.value : [];
   const nasaVideo = videoRes.status === 'fulfilled' ? videoRes.value : null;
-
   const surveyPhoto = getSkySurveyPhotoUrl(type, item);
-  const photo = nasaPhoto
-    ? { url: nasaPhoto.url, source: nasaPhoto.source, title: nasaPhoto.title, pageUrl: nasaPhoto.pageUrl }
-    : wiki?.thumbnail
-      ? { url: wiki.thumbnail, source: wiki.source, title: query, pageUrl: wiki.url }
-      : surveyPhoto;
+
+  // Build deduplicated verified gallery (videos + NASA photos + Wikipedia photo + DSS2 telescope cutout)
+  const gallery = [];
+  const seen = new Set();
+  const addItem = (entry) => {
+    if (!entry || !entry.url || seen.has(entry.url)) return;
+    seen.add(entry.url);
+    gallery.push(entry);
+  };
+
+  for (const p of nasaPhotos) addItem(p);
+  if (wiki?.thumbnail) {
+    addItem({
+      kind: 'photo',
+      url: wiki.thumbnail.replace(/^http:\/\//i, 'https://'),
+      source: wiki.source,
+      title: query,
+      pageUrl: wiki.url,
+    });
+  }
+  if (surveyPhoto) {
+    addItem({
+      kind: 'photo',
+      url: surveyPhoto.url,
+      source: surveyPhoto.source,
+      title: surveyPhoto.title,
+      pageUrl: null,
+    });
+  }
+  if (nasaVideo?.url) {
+    addItem({
+      kind: 'video',
+      url: nasaVideo.url,
+      poster: nasaVideo.poster || null,
+      source: nasaVideo.source,
+      title: nasaVideo.title,
+      pageUrl: nasaVideo.pageUrl,
+    });
+  }
+
+  const photo = gallery.find((g) => g.kind === 'photo') || null;
 
   const result = {
     photo,
     video: nasaVideo,
+    gallery,
     extract: wiki?.extract || null,
     wikiUrl: wiki?.url || null,
     links: getOrgLinks(type, item, wiki?.url || null),
