@@ -121,6 +121,10 @@ const els = {
   detailTitle: document.getElementById('detail-title'),
   detailSubtitle: document.getElementById('detail-subtitle'),
   detailMetrics: document.getElementById('detail-metrics'),
+  sightAltSvg: document.getElementById('sight-alt-svg'),
+  sightAltCaption: document.getElementById('sight-alt-caption'),
+  sightAzSvg: document.getElementById('sight-az-svg'),
+  sightAzCaption: document.getElementById('sight-az-caption'),
   passportDateTag: document.getElementById('passport-date-tag'),
   passportGrid: document.getElementById('passport-grid'),
   passportCapsule: document.getElementById('passport-capsule'),
@@ -792,6 +796,211 @@ function clearSelection() {
   els.targetBanner.hidden = true;
 }
 
+function svgEl(tag, attrs = {}, text = null) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, String(v));
+  }
+  if (text !== null) el.textContent = text;
+  return el;
+}
+
+function armLengthRuleOfThumb(altDeg) {
+  if (altDeg < 0) return 'Below horizon right now';
+  if (altDeg < 4) return 'Right along the horizon';
+  if (altDeg <= 12) return '~1 fist at arm’s length';
+  if (altDeg <= 24) return '~1 handspan up';
+  if (altDeg <= 38) return '~1/3 up the sky';
+  if (altDeg <= 56) return '~halfway to overhead';
+  if (altDeg <= 74) return '~3/4 up the sky';
+  return 'Nearly straight overhead';
+}
+
+function renderSightGuide(altDeg, azDeg, dirLabel) {
+  const roundedAlt = Math.round(altDeg);
+  const roundedAz = Math.round(mod(azDeg, 360));
+  const clampedAlt = Math.max(-30, Math.min(90, altDeg));
+  const isAbove = altDeg >= 0;
+
+  // --- Panel 1: Side-view horizon & elevation angle ---
+  const altSvg = els.sightAltSvg;
+  altSvg.replaceChildren();
+
+  const ox = 28; // observer x
+  const oy = 70; // horizon y
+  const rayLen = 82;
+  const rad = (clampedAlt * Math.PI) / 180;
+  const sx = ox + rayLen * Math.cos(rad);
+  const sy = oy - rayLen * Math.sin(rad);
+
+  // Subtle sky dome quarter-arc (0° to 90°)
+  altSvg.append(
+    svgEl('path', {
+      d: `M ${ox + 68} ${oy} A 68 68 0 0 0 ${ox} ${oy - 68}`,
+      fill: 'none',
+      stroke: 'var(--border)',
+      'stroke-width': 1.2,
+      'stroke-dasharray': '3 4',
+    }),
+    // Ground / Horizon line
+    svgEl('line', {
+      x1: 8,
+      y1: oy,
+      x2: 170,
+      y2: oy,
+      stroke: 'var(--text-muted)',
+      'stroke-width': 1.6,
+      'stroke-opacity': 0.7,
+    }),
+    // Zenith guide
+    svgEl('line', {
+      x1: ox,
+      y1: oy,
+      x2: ox,
+      y2: 8,
+      stroke: 'var(--border)',
+      'stroke-width': 1,
+    }),
+    svgEl('text', {
+      x: ox + 5,
+      y: 12,
+      fill: 'var(--text-muted)',
+      'font-size': 8.5,
+      'font-family': 'var(--font-ui)',
+    }, '90° zenith'),
+    svgEl('text', {
+      x: 168,
+      y: oy + 12,
+      'text-anchor': 'end',
+      fill: 'var(--text-muted)',
+      'font-size': 8.5,
+      'font-family': 'var(--font-ui)',
+    }, '0° horizon')
+  );
+
+  // Angle wedge arc from horizon to sightline
+  const arcR = 30;
+  const ax = ox + arcR * Math.cos(rad);
+  const ay = oy - arcR * Math.sin(rad);
+  const sweepFlag = isAbove ? 0 : 1;
+  if (Math.abs(clampedAlt) >= 2) {
+    altSvg.append(
+      svgEl('path', {
+        d: `M ${ox + arcR} ${oy} A ${arcR} ${arcR} 0 0 ${sweepFlag} ${ax} ${ay}`,
+        fill: 'none',
+        stroke: isAbove ? 'var(--accent)' : 'var(--text-muted)',
+        'stroke-width': 2.2,
+      })
+    );
+  }
+
+  // Sightline ray
+  altSvg.append(
+    svgEl('line', {
+      x1: ox,
+      y1: oy,
+      x2: sx,
+      y2: sy,
+      stroke: isAbove ? 'var(--accent)' : 'var(--text-muted)',
+      'stroke-width': 2,
+      'stroke-dasharray': isAbove ? 'none' : '4 3',
+    }),
+    // Observer dot
+    svgEl('circle', {
+      cx: ox,
+      cy: oy,
+      r: 3.5,
+      fill: 'var(--text)',
+    }),
+    svgEl('text', {
+      x: ox,
+      y: oy + 14,
+      'text-anchor': 'middle',
+      fill: 'var(--text-muted)',
+      'font-size': 8,
+      'font-family': 'var(--font-ui)',
+    }, 'You'),
+    // Star target dot + glow
+    svgEl('circle', {
+      cx: sx,
+      cy: sy,
+      r: 7.5,
+      fill: isAbove ? 'var(--accent)' : 'var(--text-muted)',
+      opacity: isAbove ? 0.25 : 0.14,
+    }),
+    svgEl('circle', {
+      cx: sx,
+      cy: sy,
+      r: 3.5,
+      fill: isAbove ? 'var(--good)' : 'var(--text-muted)',
+    }),
+    // Angle label near star
+    svgEl('text', {
+      x: Math.min(166, Math.max(46, sx + 10)),
+      y: Math.min(oy + 22, Math.max(16, sy - 4)),
+      'text-anchor': sx > 130 ? 'end' : 'start',
+      fill: isAbove ? 'var(--text)' : 'var(--text-muted)',
+      'font-size': 10,
+      'font-weight': 700,
+      'font-family': 'var(--font-ui)',
+    }, `${roundedAlt}°`)
+  );
+
+  els.sightAltCaption.textContent = isAbove
+    ? `${roundedAlt}° up · ${armLengthRuleOfThumb(roundedAlt)}`
+    : `${roundedAlt}° · ${armLengthRuleOfThumb(roundedAlt)}`;
+
+  // --- Panel 2: Top-down compass dial (N=0, E=90, S=180, W=270) ---
+  const azSvg = els.sightAzSvg;
+  azSvg.replaceChildren();
+
+  const cx = 56;
+  const cy = 48;
+  const r = 30;
+  const azRad = (roundedAz * Math.PI) / 180;
+  const nx = cx + (r - 4) * Math.sin(azRad);
+  const ny = cy - (r - 4) * Math.cos(azRad);
+
+  azSvg.append(
+    svgEl('circle', {
+      cx,
+      cy,
+      r,
+      fill: 'none',
+      stroke: 'var(--border)',
+      'stroke-width': 1.4,
+    }),
+    svgEl('text', { x: cx, y: cy - r - 6, 'text-anchor': 'middle', fill: 'var(--accent)', 'font-size': 9.5, 'font-weight': 700, 'font-family': 'var(--font-ui)' }, 'N'),
+    svgEl('text', { x: cx + r + 8, y: cy + 3, 'text-anchor': 'middle', fill: 'var(--text-muted)', 'font-size': 8.5, 'font-family': 'var(--font-ui)' }, 'E'),
+    svgEl('text', { x: cx, y: cy + r + 12, 'text-anchor': 'middle', fill: 'var(--text-muted)', 'font-size': 8.5, 'font-family': 'var(--font-ui)' }, 'S'),
+    svgEl('text', { x: cx - r - 9, y: cy + 3, 'text-anchor': 'middle', fill: 'var(--text-muted)', 'font-size': 8.5, 'font-family': 'var(--font-ui)' }, 'W'),
+    // Needle
+    svgEl('line', {
+      x1: cx,
+      y1: cy,
+      x2: nx,
+      y2: ny,
+      stroke: isAbove ? 'var(--accent)' : 'var(--text-muted)',
+      'stroke-width': 2.5,
+      'stroke-linecap': 'round',
+    }),
+    svgEl('circle', {
+      cx: nx,
+      cy: ny,
+      r: 3.6,
+      fill: isAbove ? 'var(--good)' : 'var(--text-muted)',
+    }),
+    svgEl('circle', {
+      cx,
+      cy,
+      r: 2.8,
+      fill: 'var(--text)',
+    })
+  );
+
+  els.sightAzCaption.textContent = `Face ${dirLabel} (${roundedAz}°)`;
+}
+
 function makeMetricChip(text, extraClass = '') {
   const span = document.createElement('span');
   span.className = extraClass ? `metric-chip ${extraClass}` : 'metric-chip';
@@ -816,6 +1025,7 @@ function updateDetailSheet() {
       makeMetricChip(`${pos.direction} (${Math.round(pos.az)}°)`),
       makeMetricChip(c.hemisphere)
     );
+    renderSightGuide(pos.alt, pos.az, pos.direction);
     els.detailSummary.textContent = c.summary;
     els.detailTip.textContent = `Spotter tip: ${c.tip} Brightest: ${c.brightest}.`;
     els.targetBannerText.textContent = `${c.name} (${pos.direction} · ${Math.round(pos.alt)}°)`;
@@ -834,6 +1044,7 @@ function updateDetailSheet() {
       makeMetricChip(`${compassDirection(pos.az)} (${Math.round(pos.az)}°)`),
       makeMetricChip(`Mag ${s.mag.toFixed(2)}`)
     );
+    renderSightGuide(pos.alt, pos.az, compassDirection(pos.az));
     els.detailSummary.textContent = parent
       ? `${s.name} is a landmark star inside ${parent.name} (${parent.subtitle}). Lower magnitude numbers indicate brighter stars.`
       : `${s.name} is one of the brightest reference stars in the night sky. Lower magnitude numbers indicate brighter stars.`;

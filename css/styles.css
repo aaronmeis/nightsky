@@ -537,6 +537,39 @@ select:focus-visible {
   display: none;
 }
 
+/* Repeatable Altitude & Compass Visual Guide */
+.sight-guide {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 0.5rem;
+}
+
+.sight-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.45rem 0.5rem 0.5rem;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--bg) 62%, var(--bg-elev));
+}
+
+.sight-panel svg {
+  inline-size: 100%;
+  block-size: auto;
+  max-block-size: 6rem;
+}
+
+.sight-caption {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
 /* Cosmic Passport Adventure Card */
 .passport-card {
   display: grid;
