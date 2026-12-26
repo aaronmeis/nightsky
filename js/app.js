@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=12';
-import { BRIGHT_STARS } from './bright-stars.js?v=12';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=12';
-import { buildPassport } from './passport.js?v=12';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=14';
+import { BRIGHT_STARS } from './bright-stars.js?v=14';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=14';
+import { buildPassport } from './passport.js?v=14';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=12';
+} from './astro.js?v=14';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -175,6 +175,8 @@ const els = {
   detailOrgLinks: document.getElementById('detail-org-links'),
   btnCloseDetail: document.getElementById('btn-close-detail'),
   btnDetailFound: document.getElementById('btn-detail-found'),
+  btnDetailAudio: document.getElementById('btn-detail-audio'),
+  detailAudioStatus: document.getElementById('detail-audio-status'),
   btnDetailCenter: document.getElementById('btn-detail-center'),
   btnDetailCompare: document.getElementById('btn-detail-compare'),
   btnDetailClear: document.getElementById('btn-detail-clear'),
@@ -258,6 +260,114 @@ let mediaIndex = 0;
 let mediaRotateTimer = null;
 let activeMediaMode = 'photo';
 let lastMediaKey = null;
+
+// Randomized voice narration (Web Speech API — zero keys, works offline on phones & desktop)
+const objectVoiceMap = new Map();
+let isSpeaking = false;
+let currentUtter = null;
+
+function getAvailableEnglishVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  const voices = window.speechSynthesis.getVoices() || [];
+  const en = voices.filter((v) => /^en/i.test(v.lang));
+  return en.length > 0 ? en : voices;
+}
+
+function pickRandomVoiceForObject(key) {
+  const voices = getAvailableEnglishVoices();
+  if (voices.length === 0) return null;
+  const savedName = objectVoiceMap.get(key);
+  if (savedName) {
+    const match = voices.find((v) => v.name === savedName);
+    if (match) return match;
+  }
+  const chosen = voices[Math.floor(Math.random() * voices.length)];
+  objectVoiceMap.set(key, chosen.name);
+  return chosen;
+}
+
+function stopNarration(statusMessage = null) {
+  isSpeaking = false;
+  currentUtter = null;
+  if ('speechSynthesis' in window) {
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {
+      // Ignore cancel errors
+    }
+  }
+  els.btnDetailAudio.setAttribute('aria-pressed', 'false');
+  els.btnDetailAudio.textContent = '🔊 Listen';
+  if (statusMessage) {
+    els.detailAudioStatus.textContent = statusMessage;
+    els.detailAudioStatus.hidden = false;
+  } else {
+    els.detailAudioStatus.hidden = true;
+    els.detailAudioStatus.textContent = '';
+  }
+}
+
+function buildNarrationScript() {
+  if (!state.selected) return '';
+  const { type, id } = state.selected;
+  const name = (els.detailTitle.textContent || '').replace(/[^\p{L}\p{N}\s.,'’\-()°]/gu, '').trim();
+  const sub = (els.detailSubtitle.textContent || '').trim();
+  const pos = getObjectPosition(type, id);
+  const skyLine = pos
+    ? pos.alt >= 0
+      ? `Currently ${Math.round(pos.alt)} degrees above the horizon facing ${compassDirection(pos.az)}.`
+      : `Currently below the horizon, toward ${compassDirection(pos.az)}.`
+    : '';
+  const summary = (els.detailSummary.textContent || '').trim();
+  const quest = (els.passportQuest.textContent || '').trim();
+  return [name, sub, skyLine, summary, quest].filter(Boolean).join('. ');
+}
+
+function toggleNarration() {
+  if (isSpeaking) {
+    stopNarration();
+    return;
+  }
+  if (!('speechSynthesis' in window)) {
+    els.detailAudioStatus.textContent = 'Audio narration is not supported in this browser.';
+    els.detailAudioStatus.hidden = false;
+    return;
+  }
+  const script = buildNarrationScript();
+  if (!script) return;
+
+  stopNarration();
+  const utter = new SpeechSynthesisUtterance(script);
+  currentUtter = utter;
+  const key = state.selected ? `${state.selected.type}:${state.selected.id}` : 'default';
+  const voice = pickRandomVoiceForObject(key);
+  if (voice) utter.voice = voice;
+
+  // Deterministic-per-object slight pitch/rate variation so every pop-up sounds distinct
+  utter.rate = 0.94 + Math.random() * 0.14;
+  utter.pitch = 0.92 + Math.random() * 0.18;
+
+  utter.onend = () => {
+    if (currentUtter !== utter) return;
+    stopNarration();
+  };
+  utter.onerror = (e) => {
+    if (currentUtter !== utter) return;
+    const reason = e?.error === 'canceled' || e?.error === 'interrupted'
+      ? null
+      : 'Audio playback unavailable on this browser/device.';
+    stopNarration(reason);
+  };
+
+  isSpeaking = true;
+  els.btnDetailAudio.setAttribute('aria-pressed', 'true');
+  els.btnDetailAudio.textContent = '⏹ Stop';
+  els.detailAudioStatus.textContent = voice ? `Voice: ${voice.name}` : 'Speaking…';
+  els.detailAudioStatus.hidden = false;
+  window.speechSynthesis.speak(utter);
+}
 
 function stopMediaRotation() {
   if (mediaRotateTimer) {
@@ -402,6 +512,7 @@ function shortExcerpt(text) {
 }
 
 function resetDetailMedia() {
+  stopNarration();
   stopMediaRotation();
   stopDetailVideo();
   els.detailVideo.removeAttribute('src');
@@ -1346,6 +1457,7 @@ function clearSelection() {
   persist();
   lastMediaKey = null;
   if (mediaAbort) mediaAbort.abort();
+  stopNarration();
   stopMediaRotation();
   stopDetailVideo();
   els.detailSheet.hidden = true;
@@ -2236,10 +2348,12 @@ els.btnTargetReopen.addEventListener('click', () => {
 });
 els.btnClearTarget.addEventListener('click', clearSelection);
 els.btnCloseDetail.addEventListener('click', () => {
+  stopNarration();
   stopMediaRotation();
   stopDetailVideo();
   els.detailSheet.hidden = true;
 });
+els.btnDetailAudio.addEventListener('click', toggleNarration);
 els.btnMediaPhoto.addEventListener('click', () => setMediaMode('photo'));
 els.btnMediaVideo.addEventListener('click', () => setMediaMode('video'));
 els.btnMediaPrev.addEventListener('click', () => {
@@ -2703,6 +2817,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
     if (!els.detailSheet.hidden) {
+      stopNarration();
       stopMediaRotation();
       stopDetailVideo();
       els.detailSheet.hidden = true;

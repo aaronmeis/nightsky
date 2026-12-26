@@ -14,7 +14,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./css/styles.css?v=12" />
+  <link rel="stylesheet" href="./css/styles.css?v=14" />
 </head>
 <body>
   <div class="app-shell">
@@ -154,10 +154,12 @@
 
           <div class="sheet-actions">
             <button class="btn-found" id="btn-detail-found" type="button" aria-pressed="false">★ Found It!</button>
+            <button class="btn-ghost" id="btn-detail-audio" type="button" aria-pressed="false" title="Listen with a randomized voice">🔊 Listen</button>
             <button class="btn-primary" id="btn-detail-center" type="button">Point</button>
             <button class="btn-ghost" id="btn-detail-compare" type="button" title="Compare with another object">Compare</button>
             <button class="btn-ghost" id="btn-detail-clear" type="button">Clear</button>
           </div>
+          <p class="audio-status" id="detail-audio-status" hidden></p>
           <p class="spotted-stamp" id="detail-spotted-stamp" hidden></p>
         </aside>
       </section>
@@ -512,6 +514,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=12"></script>
+  <script type="module" src="./js/app.js?v=14"></script>
 </body>
 </html>
