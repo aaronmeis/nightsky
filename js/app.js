@@ -1,7 +1,7 @@
-import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=11';
-import { BRIGHT_STARS } from './bright-stars.js?v=11';
-import { fetchObjectMedia, getOrgLinks } from './media.js?v=11';
-import { buildPassport } from './passport.js?v=11';
+import { STARS, STAR_MAP, CONSTELLATIONS, MESSIER_OBJECTS, PRESET_LOCATIONS } from './catalog.js?v=12';
+import { BRIGHT_STARS } from './bright-stars.js?v=12';
+import { fetchObjectMedia, getOrgLinks } from './media.js?v=12';
+import { buildPassport } from './passport.js?v=12';
 import {
   mod,
   lstDegrees,
@@ -15,7 +15,7 @@ import {
   projectAltAz,
   constellationPosition,
   milkyWayCurve,
-} from './astro.js?v=11';
+} from './astro.js?v=12';
 
 const STORAGE_KEY = 'nightsky_state_v1';
 const LOGBOOK_KEY = 'nightsky_spotted_v1';
@@ -2439,24 +2439,23 @@ const COMPARE_DEFAULTS = {
 };
 
 function getCompareItems(type) {
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
   if (type === 'constellation') {
-    return CONSTELLATIONS.map((c) => ({ type: 'constellation', id: c.id, name: c.name, raw: c }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+    return CONSTELLATIONS.map((c) => ({ type: 'constellation', id: c.id, name: c.name, raw: c })).sort(byName);
   }
   if (type === 'star') {
-    return STARS.map((s) => ({ type: 'star', id: s.id, name: `${s.name} (${s.bayer})`, raw: s }))
-      .sort((a, b) => a.raw.mag - b.raw.mag);
+    return STARS.map((s) => ({ type: 'star', id: s.id, name: `${s.name} (${s.bayer})`, raw: s })).sort(byName);
   }
   if (type === 'planet') {
     const bodies = latestMoonPos ? [latestMoonPos, ...latestPlanets] : [...latestPlanets];
     return bodies.map((b) => ({
       type: b.id === 'moon' ? 'moon' : 'planet',
       id: b.id,
-      name: b.id === 'moon' ? `${b.emoji} Moon` : b.name,
+      name: b.id === 'moon' ? 'Moon' : b.name,
       raw: b,
-    }));
+    })).sort(byName);
   }
-  return MESSIER_OBJECTS.map((m) => ({ type: 'messier', id: m.id, name: m.name, raw: m }));
+  return MESSIER_OBJECTS.map((m) => ({ type: 'messier', id: m.id, name: m.name, raw: m })).sort(byName);
 }
 
 function makeCompareRow(label, valA, valB, winner = null) {
