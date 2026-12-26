@@ -1,6 +1,12 @@
 # NightSky — Mobile Stargazing & Constellation Finder
 
+> **Disclaimer — Educational Purposes Only:** This project is provided strictly for educational and casual stargazing purposes. Star, planet, Moon, and constellation positions are low-precision approximations calculated in the browser and must **not** be used for navigation, aviation, marine, or other critical purposes. External photos, videos, and summaries are fetched from public sources (NASA Image & Video Library, Wikipedia, and CDS DSS2) and belong to their respective owners/agencies.
+
 A fast, zero-build, mobile-first Single Page Application (SPA) for stargazing and looking up constellations. Runs completely in the browser with no API keys or backend required — ready to deploy straight to **GitHub Pages**.
+
+## Search Engine Indexing
+
+This site includes both `robots.txt` (`Disallow: /`) and `<meta name="robots" content="noindex, nofollow, noarchive" />` to discourage search engine indexing. Note that because free GitHub Pages repositories are public, anyone with the direct link can still view the page or source code.
 
 ## Features
 
