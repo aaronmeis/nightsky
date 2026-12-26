@@ -12,6 +12,19 @@ function cleanSearchName(type, item) {
   return item.name.trim();
 }
 
+export function getSkySurveyPhotoUrl(type, item) {
+  if (type === 'star' && typeof item.ra === 'number' && typeof item.dec === 'number') {
+    const raDeg = (item.ra * 15).toFixed(4);
+    const decDeg = item.dec.toFixed(4);
+    return {
+      url: `https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FDSS2%2Fcolor&ra=${raDeg}&dec=${decDeg}&fov=0.6&width=640&height=360&projection=TAN&coordsys=icrs&format=jpg&stretch=sqrt`,
+      source: 'DSS2 Telescope Survey (CDS)',
+      title: `${item.name} sky survey cutout`,
+    };
+  }
+  return null;
+}
+
 export function getOrgLinks(type, item, wikiUrl = null) {
   const query = encodeURIComponent(cleanSearchName(type, item));
   const simbadIdent = encodeURIComponent(
@@ -27,14 +40,26 @@ export function getOrgLinks(type, item, wikiUrl = null) {
       cleanSearchName(type, item).replace(/\s+/g, '_') + (type === 'constellation' ? '_(constellation)' : '')
     )}`;
 
-  return [
-    { label: 'NASA', url: `https://science.nasa.gov/?search=${query}`, title: 'Search NASA Science' },
+  const links = [
+    { label: 'NASA', url: `https://science.nasa.gov/search/?q=${query}`, title: 'Search NASA Science' },
+    { label: 'NASA Media', url: `https://images.nasa.gov/search?q=${query}&media=image,video`, title: 'NASA Image & Video Library' },
+    { label: 'ESA / Hubble', url: `https://esahubble.org/search/?search_text=${query}`, title: 'Search ESA/Hubble' },
+    { label: 'ESO Images', url: 'https://www.eso.org/public/images/', title: 'European Southern Observatory Image Archive' },
     { label: 'IAU', url: iauUrl, title: 'International Astronomical Union' },
-    { label: 'ESA / Hubble', url: `https://esahubble.org/images/?search=${query}`, title: 'ESA/Hubble Image Archive' },
-    { label: 'ESO', url: `https://www.eso.org/public/images/?search=${query}`, title: 'European Southern Observatory' },
     { label: 'SIMBAD', url: `https://simbad.cds.unistra.fr/simbad/sim-id?Ident=${simbadIdent}`, title: 'SIMBAD Astronomical Database' },
     { label: 'Wikipedia', url: fallbackWiki, title: 'Read on Wikipedia' },
   ];
+
+  if (type === 'star' && typeof item.ra === 'number' && typeof item.dec === 'number') {
+    const target = encodeURIComponent(`${(item.ra * 15).toFixed(4)} ${item.dec.toFixed(4)}`);
+    links.unshift({
+      label: 'Aladin Sky',
+      url: `https://aladin.cds.unistra.fr/AladinLite/?target=${target}&fov=1.0`,
+      title: 'Open exact coordinates in Aladin Lite interactive telescope viewer',
+    });
+  }
+
+  return links;
 }
 
 async function fetchWikiSummary(type, item, signal) {
@@ -159,11 +184,12 @@ export async function fetchObjectMedia(type, item, signal) {
   const nasaPhoto = photoRes.status === 'fulfilled' ? photoRes.value : null;
   const nasaVideo = videoRes.status === 'fulfilled' ? videoRes.value : null;
 
+  const surveyPhoto = getSkySurveyPhotoUrl(type, item);
   const photo = nasaPhoto
     ? { url: nasaPhoto.url, source: nasaPhoto.source, title: nasaPhoto.title, pageUrl: nasaPhoto.pageUrl }
     : wiki?.thumbnail
       ? { url: wiki.thumbnail, source: wiki.source, title: query, pageUrl: wiki.url }
-      : null;
+      : surveyPhoto;
 
   const result = {
     photo,
